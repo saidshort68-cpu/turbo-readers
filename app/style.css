@@ -89,3 +89,36 @@ meter{width:min(240px,80%);height:16px}
 #bubble div{margin:4px 0}#bubble small{display:block;color:#cbd5e1;font-size:14px}#bubble b{font-size:22px}
 #app{padding-bottom:110px}
 label.file{display:inline-block;cursor:pointer;background:#fff;box-shadow:0 6px 0 #0f172a2e;font-weight:700}
+
+/* ---------- Mode nuit ---------- */
+#night{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:8;font-size:34px;padding:8px 12px;border-radius:50%}
+#bubble{left:84px}
+body.night{background:linear-gradient(#020617,#1e3a8a 55%,#14532d 55%,#052e16);background-attachment:fixed;color:#e2e8f0}
+body.night #sky::before{content:'🌙';position:absolute;right:8%;top:5%;font-size:64px}
+body.night #sky::after{content:'✨  ⭐    ✨   ⭐  ✨';position:absolute;left:6%;top:14%;font-size:22px;letter-spacing:18px;opacity:.8}
+body.night .cloud{opacity:.25}
+body.night .card{background:#1e293b;box-shadow:0 8px 0 #0008}
+body.night button{background:#334155;color:#f1f5f9;box-shadow:0 6px 0 #0009}
+body.night button:active{box-shadow:0 2px 0 #0009}
+body.night .big{background:#ea580c;color:#fff}
+body.night .blue{background:#2563eb;color:#fff}
+body.night .days .done,body.night .good{background:#16a34a!important;color:#fff!important}
+body.night .days .now{background:#ca8a04;color:#fff}
+body.night .track{border-color:#94a3b8}
+body.night .tile,body.night .abc button,body.night .task{background:#422006;color:#fef3c7;border-bottom-color:#a16207}
+body.night .tile.lit,body.night .daily.lit,body.night .abc .lit,body.night .story button.lit,body.night .line.now{background:#facc15;color:#1e293b}
+body.night .task.ok{background:#14532d;color:#dcfce7}
+body.night .slot,body.night canvas{border-color:#64748b}
+body.night canvas{background:#0f172a}
+body.night .story button:not(.big){background:none;color:#f1f5f9}
+body.night .story button.tricky{color:#c4b5fd}
+body.night .word mark,body.night .daily mark{color:#fb923c}
+body.night .bad{background:#f87171!important;color:#1e293b!important}
+body.night .date{background:#334155}
+body.night .date.worked{background:#14532d}
+body.night .date em{color:#86efac}
+body.night .sound{border-bottom-color:#334155}
+body.night input,body.night select{background:#0f172a;color:#f1f5f9;border-color:#64748b}
+body.night label.file{background:#334155;color:#f1f5f9}
+body.night a{color:#93c5fd}
+body.night #fr.on{background:#2563eb}

@@ -4,10 +4,10 @@ const today = () => new Date().toLocaleDateString('sv');
 const shuffle = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(x => x[1]);
 
 /* ---------- Données de l'enfant : séparées du programme, gardées et converties à chaque nouvelle version ---------- */
-const APP_VERSION = '1.0';
+const APP_VERSION = '1.1';
 const SCHEMA = 2;                              // format des données ; augmente seulement si ce format change
 const NATIVE = window.AndroidBridge, KEY = window.BRIDGE_KEY || '';
-const fresh = () => ({ done:{}, day:0, step:0, spent:0, stars:0, time:'17:30', levels:{}, hist:{}, school:{}, parts:{} });
+const fresh = () => ({ done:{}, day:0, step:0, spent:0, stars:0, time:'17:30', levels:{}, hist:{}, school:{}, parts:{}, theme:'auto' });
 // Une étape par changement de format. Une nouvelle version ajoute une étape, elle n'efface jamais rien.
 const MIGRATIONS = {
   1: s => { s.levels ||= {}; s.hist ||= {}; s.school ||= {}; s.parts ||= {}; delete s.replay; delete s.englishOnly; }
@@ -31,6 +31,22 @@ function save() {
   try { NATIVE?.saveState(KEY, text); } catch {}
 }
 save();
+
+/* ---------- Mode nuit : suit l'appareil, ou le choix fait avec le bouton 🌙 / ☀️ ---------- */
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+const isNight = () => state.theme === 'dark' || (state.theme !== 'light' && darkQuery.matches);
+const nightButton = Object.assign(document.createElement('button'), { id:'night' });
+function applyTheme() {
+  const night = isNight();
+  document.body.classList.toggle('night', night);
+  nightButton.textContent = night ? '☀️' : '🌙';
+  nightButton.setAttribute('aria-label', night ? 'Day mode' : 'Night mode');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', night ? '#0f172a' : '#2563eb');
+}
+nightButton.onclick = () => { state.theme = isNight() ? 'light' : 'dark'; save(); applyTheme(); };
+darkQuery.addEventListener?.('change', applyTheme);
+document.body.append(nightButton);
+applyTheme();
 
 /* ---------- Voix ---------- */
 let voice, timers = [];
