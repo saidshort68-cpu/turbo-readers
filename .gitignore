@@ -1,0 +1,11 @@
+# Jamais sur GitHub : la signature Android et son mot de passe
+android/signature/
+# Fichiers fabriqués ou anciens, ou propres à cet ordinateur
+APK Android/
+android/build/
+app 2/
+app 3/
+app 4/
+Turbo-Readers.zip
+.claude/
+.DS_Store

@@ -1,0 +1,25 @@
+TURBO READERS — VERSION ANDROID
+
+Ce dossier contient tout ce qu'il faut pour fabriquer l'application Android :
+  - signature/        la signature de l'application (À NE JAMAIS PERDRE, voir signature/LISEZ-MOI.txt)
+  - version-code.txt  le numéro de la dernière version fabriquée (augmente tout seul)
+  - src/, res/, AndroidManifest.xml   l'enveloppe Android
+  - build-apk.sh      la fabrication
+
+Les exercices eux-mêmes sont dans le dossier « app ».
+
+FAIRE UNE NOUVELLE VERSION
+  1. Modifier les fichiers du dossier « app ».
+  2. Si le format des données de l'enfant change, augmenter SCHEMA dans app/app.js
+     et ajouter une étape dans MIGRATIONS (ne jamais en retirer).
+     Pour une version visible, changer APP_VERSION dans app/app.js.
+  3. Double-cliquer sur « Fabriquer l'APK Android.command » (dossier Turbo Readers).
+  4. Copier le nouvel APK du dossier « APK Android » sur la tablette et l'ouvrir :
+     Android propose « Mettre à jour ». La progression est gardée.
+
+Ne jamais désinstaller l'application avant d'installer une nouvelle version :
+la désinstallation efface la progression (sauf copie de sauvegarde).
+
+Les outils de fabrication (Java 17 et outils Android de Google) sont installés dans
+~/Library/Android. S'ils sont supprimés, ils peuvent être réinstallés.
+
