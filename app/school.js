@@ -33,10 +33,10 @@ function schoolView() {
   stopTimers(); running = false; lessonAfter = null;
   const done = school(), next = LESSONS.findIndex((_, i) => !done[i]);
   app.innerHTML = `<div class="row"><button class="small" id="back">🏠</button></div><h2>⚽ Reading School</h2>
-  <div class="card center"><p>One lesson a day. Sounds, words, then a football book!</p><div class="menu">${LESSONS.map((l, i) => `<button data-l="${i}" ${i === next || done[i] || next < 0 ? '' : 'disabled'}><span>${done[i] ? '🏆' : i === next ? '⚽' : '🔒'}</span>${i + 1}. ${l.title}</button>`).join('')}</div></div>
+  <div class="card center"><p>One lesson a day. New sounds and words, then a football book!</p><div class="menu">${LESSONS.map((l, i) => `<button data-l="${i}" ${i === next || done[i] || next < 0 ? '' : 'disabled'}><span>${done[i] ? '🏆' : i === next ? '⚽' : '🔒'}</span>${i + 1}. ${l.title}</button>`).join('')}</div></div>
   <div class="card center"><h2>📚 My Books</h2><div class="menu">${LESSONS.map((l, i) => done[i] ? `<button data-b="${i}"><span>📕</span>${l.title}</button>` : '').join('') || '<p>Finish a lesson to get your first book.</p>'}</div></div>`;
   $('#back').onclick = home;
-  app.querySelectorAll('[data-l]').forEach(b => b.onclick = () => lessonSoundsStep(+b.dataset.l, 0));
+  app.querySelectorAll('[data-l]').forEach(b => b.onclick = () => lessonStart(+b.dataset.l));
   app.querySelectorAll('[data-b]').forEach(b => b.onclick = () => bookPage(+b.dataset.b, 0, 1, true));
   scrollTo(0, 0);
 }
@@ -45,26 +45,6 @@ function page(label, html) {
   app.innerHTML = `<div class="row"><button class="small" id="back">⬅</button></div><h2>${label}</h2>${html}`;
   $('#back').onclick = () => lessonAfter ? dayView(dayIndex) : schoolView(); scrollTo(0, 0);
 }
-// 1. Les sons : les nouveaux, précédés d'un rappel rapide
-function lessonSoundsStep(i, n) {
-  const list = shuffle(lessonSounds(i - 1)).slice(0, i ? 5 : 0).concat(LESSONS[i].s);
-  school().warm = school().warmLesson === i && n ? school().warm : list;
-  school().warmLesson = i;
-  const all = school().warm, g = all[n], [w, e] = SOUNDS[g] || [g, '🔤'];
-  page(`1. Sounds ${n + 1} / ${all.length}`, `<div class="card center"><div class="letters"><button class="tile" id="g">${g}</button></div><div style="font-size:60px">${e}</div><p>${w}</p>
-  <p>Say the sound out loud.</p><div class="row"><button id="hear">🔊 Listen</button><button class="big" id="ok">Next ▶</button></div></div>`);
-  $('#g').onclick = $('#hear').onclick = () => playSound(g);
-  $('#ok').onclick = () => n + 1 < all.length ? lessonSoundsStep(i, n + 1) : lessonBlend(i, 0);
-  later(() => playSound(g), 300);
-}
-// 2. Assembler : lire le mot, puis choisir l'image
-function lessonBlend(i, n) {
-  const words = LESSONS[i].w, item = words[n], parts = splitWith(item[0], lessonSounds(i));
-  page(`2. Blend ${n + 1} / ${words.length}`, `<div class="card center"><p>Tap each sound, say them fast, then find the picture.</p>
-  <div class="letters">${parts.map(p => `<button class="tile">${p}</button>`).join('')}</div><div class="choices"></div></div>`);
-  app.querySelectorAll('.tile').forEach((t, k) => t.onclick = () => SOUNDS[parts[k]] && playSound(parts[k]));
-  choices([item, ...others(words, item, 3)], item, o => o[1], () => { say(item[0]); later(() => n + 1 < words.length ? lessonBlend(i, n + 1) : lessonTricky(i), 1400); });
-}
 function splitWith(word, sounds) {
   const known = new Set(sounds), out = [];
   for (let k = 0; k < word.length;) {
@@ -72,12 +52,6 @@ function splitWith(word, sounds) {
     if (two.length === 2 && known.has(two)) { out.push(two); k += 2; } else out.push(word[k++]);
   }
   return out;
-}
-// 3. Les mots-outils, à reconnaître d'un coup d'œil
-function lessonTricky(i) {
-  page('3. Tricky words', `<div class="card center"><p>Learn these words by heart. Tap, listen, say.</p>
-  <div class="choices">${LESSONS[i].t.map(w => `<button class="pic" data-say="${w}">${w}</button>`).join('')}</div><div class="row"><button class="big" id="ok">Read my book ▶</button></div></div>`);
-  bindWords(); $('#ok').onclick = () => bookPage(i, 0, 1, false);
 }
 // 4. Le livre : lu deux fois, la relecture aide à lire plus vite
 function bookPage(i, n, time, free) {

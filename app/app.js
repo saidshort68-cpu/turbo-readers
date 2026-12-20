@@ -4,13 +4,18 @@ const today = () => new Date().toLocaleDateString('sv');
 const shuffle = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(x => x[1]);
 
 /* ---------- Données de l'enfant : séparées du programme, gardées et converties à chaque nouvelle version ---------- */
-const APP_VERSION = '1.1';
-const SCHEMA = 2;                              // format des données ; augmente seulement si ce format change
+const APP_VERSION = '1.2';
+const SCHEMA = 3;                              // format des données ; augmente seulement si ce format change
 const NATIVE = window.AndroidBridge, KEY = window.BRIDGE_KEY || '';
-const fresh = () => ({ done:{}, day:0, step:0, spent:0, stars:0, time:'17:30', levels:{}, hist:{}, school:{}, parts:{}, theme:'auto' });
+// La version d'essai (bêta) garde ses données à part : elle ne touche jamais la vraie progression.
+const BETA = /beta/i.test(location.pathname), STORE = BETA ? 'turbo-beta' : 'turbo';
+if (BETA) document.body.classList.add('beta');
+const fresh = () => ({ done:{}, day:0, step:null, spent:0, srs:{}, stars:0, time:'17:30', levels:{}, hist:{}, school:{}, parts:{}, theme:'auto' });
 // Une étape par changement de format. Une nouvelle version ajoute une étape, elle n'efface jamais rien.
 const MIGRATIONS = {
-  1: s => { s.levels ||= {}; s.hist ||= {}; s.school ||= {}; s.parts ||= {}; delete s.replay; delete s.englishOnly; }
+  1: s => { s.levels ||= {}; s.hist ||= {}; s.school ||= {}; s.parts ||= {}; delete s.replay; delete s.englishOnly; },
+  // Version 1.2 : les étapes ont un nom, et tout ce qui a déjà été vu entre dans la révision espacée.
+  2: s => { s.step = null; s.spent = 0; seedCards(s); }
 };
 function migrate(s) {
   s = s && typeof s === 'object' ? s : {};
@@ -20,14 +25,14 @@ function migrate(s) {
 }
 // Deux copies : celle du navigateur et, sur la tablette, un fichier à part. On garde la plus récente.
 function readSaved() {
-  const copies = [() => localStorage.getItem('turbo'), () => NATIVE?.loadState(KEY)].map(f => { try { return JSON.parse(f() || 'null'); } catch { return null; } }).filter(Boolean);
+  const copies = [() => localStorage.getItem(STORE), () => NATIVE?.loadState(KEY)].map(f => { try { return JSON.parse(f() || 'null'); } catch { return null; } }).filter(Boolean);
   return copies.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))[0];
 }
 let state = migrate(readSaved());
 function save() {
   state.savedAt = Date.now(); state.version = APP_VERSION;
   const text = JSON.stringify(state);
-  try { localStorage.setItem('turbo', text); } catch {}
+  try { localStorage.setItem(STORE, text); } catch {}
   try { NATIVE?.saveState(KEY, text); } catch {}
 }
 save();
@@ -82,7 +87,7 @@ const stopTimers = () => { timers.forEach(clearTimeout); timers = []; clearTimeo
 
 /* Sons enregistrés par le parent (IndexedDB) */
 const db = new Promise(res => {
-  const r = indexedDB.open('turbo', 1);
+  const r = indexedDB.open(STORE, 1);
   r.onupgradeneeded = () => r.result.createObjectStore('rec');
   r.onsuccess = () => res(r.result); r.onerror = () => res(null);
 });
@@ -120,7 +125,7 @@ function confetti(n = 24) {
 /* ---------- Niveaux : 20 réponses ; 16 justes du premier coup = niveau supérieur ---------- */
 const MAX = 4, WINDOW = 20, UP = 16, DOWN = 9;
 let slipped = false;
-const area = () => STEPS[state.step].part.includes('Reading') ? 'r' : 'e';
+const area = () => STEPS[state.step]?.part || 'r';
 const AREAS = { r:'📚 Reading', e:'🌍 English' };
 const lvl = a => (state.levels || {})[a || area()] || 1;
 function score(ok) {
@@ -155,23 +160,28 @@ const mascot = () => `<svg class="mascot" viewBox="0 0 220 130" role="img" aria-
 <text x="40" y="84" font-size="26" fill="#facc15">★</text>
 ${[52,166].map(x => `<g class="spin"><circle cx="${x}" cy="100" r="22" fill="#1e293b"/><circle cx="${x}" cy="100" r="10" fill="#cbd5e1"/><path d="M${x-10} 100h20M${x} 90v20" stroke="#475569" stroke-width="3"/></g>`).join('')}</svg>`;
 
-/* ---------- Accueil ---------- */
+/* ---------- Accueil : un seul gros bouton, la voiture dit quoi faire ---------- */
 const nextDay = () => { const i = PROGRAM.findIndex((_, d) => !state.done[d]); return i < 0 ? 20 : i; };
+let greeted = false;
 function home() {
-  stopTimers(); running = false;
+  stopTimers(); running = false; Q = null;
   const n = nextDay(), all = Object.keys(state.done).length === 21;
   const playedToday = Object.values(state.done).includes(today());
+  const msg = all ? 'You are a champion! 🏆' : playedToday ? 'Great job today! See you tomorrow.' : `Day ${n + 1} is ready!`;
   app.innerHTML = `<h1>Turbo Readers</h1>${mascot()}
-  <div class="card center"><h2>${all ? 'You are a champion! 🏆' : playedToday ? 'Great job today! See you tomorrow.' : `Day ${n + 1} is ready!`}</h2>
-  <p>⭐ ${state.stars} stars · 🏁 ${Object.keys(state.done).length} / 21 days</p>
-  ${Object.entries(AREAS).map(([a, t]) => `<p>${t} · <b>Level ${lvl(a)}</b><br><meter min="0" max="${UP}" value="${(state.hist?.[a] || []).reduce((x, y) => x + y, 0)}"></meter></p>`).join('')}
-  <div class="row">${playedToday || all ? '' : `<button class="big" id="go">▶ Day ${n + 1}</button>`}</div></div>
-  <nav class="menu">${[['school','⚽','Reading School'],['abc','🔤','Alphabet'],['teams','🤝','Letter Teams'],['read','📚','Reading'],['book','🖼️','My Words'],['video','🎬','Videos'],['pod','🎧','Podcasts'],['cal','📅','Calendar']].map(([id, e, t]) => `<button id="${id}"><span>${e}</span>${t}</button>`).join('')}</nav>
+  <div class="card center hero"><h2>${msg}</h2>
+  <div class="row">${playedToday || all ? '<button class="big" id="know2">🧠 What I know</button>' : `<button class="big go" id="go">▶ Day ${n + 1}</button>`}</div>
+  <div class="stats"><span>⭐<b>${state.stars}</b><small>stars</small></span><span>🧠<b>${learned()}</b><small>I know</small></span><span>🏁<b>${Object.keys(state.done).length}/21</b><small>days</small></span></div></div>
+  <h2 class="label">🎮 Play</h2>
+  <nav class="menu">${[['school','⚽','Reading School'],['know','🧠','I Know'],['abc','🔤','Alphabet'],['teams','🤝','Letter Teams'],['read','📚','Reading'],['book','🖼️','My Words'],['video','🎬','Videos'],['pod','🎧','Podcasts'],['cal','📅','Calendar']].map(([id, e, t]) => `<button id="${id}"><span>${e}</span>${t}</button>`).join('')}</nav>
   <div class="card"><div class="days">${PROGRAM.map((_, d) => `<button data-d="${d}" class="${state.done[d] ? 'done' : d === n ? 'now' : ''}" ${state.done[d] || (d === n && !playedToday) ? '' : 'disabled'}>${state.done[d] ? '🏆' : d + 1}</button>`).join('')}</div></div>
   <div class="row"><button class="small" id="parent">🔒 Espace parent</button></div>`;
   $('#go')?.addEventListener('click', () => dayView(n));
+  $('#know2')?.addEventListener('click', knowView);
+  if (!greeted) { greeted = true; later(() => say(playedToday || all ? 'Great job today, champion!' : `Hello champion! Day ${n + 1} is ready. Tap the orange button!`, .85), 600); }
   app.querySelectorAll('[data-d]').forEach(b => b.onclick = () => dayView(+b.dataset.d));
   $('#parent').onclick = gate;
+  $('#know').onclick = knowView;
   $('#abc').onclick = () => alphabetView();
   $('#school').onclick = schoolView;
   $('#read').onclick = () => readingView(n);
@@ -249,24 +259,26 @@ function episode(i) {
 }
 const STICKERS = ['🏎️','⚽','🏆','🚀','🏀','🚂','🥇'];
 
-/* ---------- Séance : 20 min de lecture + 25 min d'anglais ---------- */
-const STEPS = [
-  { min:3, part:'📚 Reading', name:'Alphabet Track', run:alphaGame },
-  { min:3, part:'📚 Reading', name:'Sound Garage', run:soundGame },
-  { min:4, part:'📚 Reading', name:'Letter Teams', run:teamsGame },
-  { min:4, part:'📚 Reading', name:'Blending Road', run:blendGame },
-  { min:3, part:'📚 Reading', name:'Word Workshop', run:buildGame },
-  { min:3, part:'📚 Reading', name:'Story Time', run:storyGame },
-  { min:3, part:'🌍 English', name:'My 5 Words', run:dailyGame },
-  { min:3, part:'🌍 English', name:'New Words', run:cardsGame },
-  { min:4, part:'🌍 English', name:'Listen and Find', run:listenGame },
-  { min:4, part:'🌍 English', name:'Sentence Builder', run:sentenceGame },
-  { min:4, part:'🌍 English', name:'Missing Word', run:missingGame },
-  { min:3, part:'🌍 English', name:'Spelling Race', run:spellGame },
-  { min:2, part:'🌍 English', name:'Memory Match', run:memoryGame },
-  { min:2, part:'🌍 English', name:'Say it and Move', run:moveGame }
-];
+/* ---------- Séance : lecture puis anglais ----------
+   Chaque partie : 🔁 révision du jour → 🌟 nouveautés (Look, Try, Remember) → jeux pour s'entraîner. */
+const STEPS = {
+  review_r: { min:3, part:'r', icon:'🔁', name:'Review', run:reviewGame, count:true, tell:'Let\'s see what you remember! Old sounds and words come back to make your brain strong.', skip:() => !dueCards('r').length },
+  learn_r:  { min:8, part:'r', icon:'🌟', name:'New today', run:learnGame, count:true, tell:'Something new today! First look and listen, then try, then remember.', skip:() => !newItems(dayIndex, 'r').length && !(dayIndex < LESSONS.length && !partsOf(dayIndex).lesson) },
+  teams:    { min:3, part:'r', icon:'🤝', name:'Letter Teams', run:teamsGame, tell:'Some letters work as a team. Listen and find them.' },
+  blend:    { min:4, part:'r', icon:'🚗', name:'Blending Road', run:blendGame, tell:'Tap the sounds, then blend them into a word.' },
+  build:    { min:3, part:'r', icon:'🔧', name:'Word Workshop', run:buildGame, tell:'Listen to the word and build it with the letters.' },
+  story:    { min:3, part:'r', icon:'📖', name:'Story Time', run:storyGame, tell:'Read a little story all by yourself.' },
+  review_e: { min:3, part:'e', icon:'🔁', name:'Review', run:reviewGame, count:true, tell:'Let\'s see what you remember! Old words come back to make your brain strong.', skip:() => !dueCards('e').length },
+  learn_e:  { min:8, part:'e', icon:'🌟', name:'New words', run:learnGame, count:true, tell:'New words today! First look and listen, then try, then remember.', skip:() => !newItems(dayIndex, 'e').length },
+  listen:   { min:3, part:'e', icon:'👂', name:'Listen and Find', run:listenGame, tell:'Listen carefully and find the right picture.' },
+  sentence: { min:3, part:'e', icon:'🧩', name:'Sentence Builder', run:sentenceGame, tell:'Listen and put the words in the right order.' },
+  missing:  { min:3, part:'e', icon:'🔎', name:'Missing Word', run:missingGame, tell:'One word is missing. Can you find it?' },
+  spell:    { min:2, part:'e', icon:'✏️', name:'Spelling Race', run:spellGame, tell:'Listen and spell the word.' },
+  memory:   { min:2, part:'e', icon:'🃏', name:'Memory Match', run:memoryGame, tell:'Find the pairs: a word and its picture.' },
+  move:     { min:2, part:'e', icon:'🤸', name:'Say it and Move', run:moveGame, tell:'Say it, act it out and move!' }
+};
 const BREAKS = ['Jump 10 times like you scored a goal! 🤸','Drink some water, champion. 💧','Run on the spot and count to 20. 🏃','Stretch up to the sky like a tall tree. 🌳'];
+const PAUSE_BEFORE = ['blend', 'sentence', 'memory'];
 let running = false, D, dayIndex, round;
 
 setInterval(() => {
@@ -274,55 +286,69 @@ setInterval(() => {
   state.spent++; if (state.spent % 5 === 0) save();
   progress();
 }, 1000);
-// Jours 1 à 10 : la leçon de Reading School puis trois jeux ; ensuite, les six jeux de lecture.
-const planFor = (d, part) => part === 'r' ? (d < LESSONS.length ? [1, 3, 4] : [0, 1, 2, 3, 4, 5]) : [6, 7, 8, 9, 10, 11, 12, 13];
-const partOf = step => step < 6 ? 'r' : 'e';
+// Jours 1 à 10 : la leçon de Reading School tient la place des nouveautés de lecture.
+const planFor = (d, part) => part === 'r'
+  ? (d < LESSONS.length ? ['review_r', 'learn_r', 'blend'] : ['review_r', 'learn_r', 'teams', 'blend', 'build', 'story'])
+  : ['review_e', 'learn_e', 'listen', 'sentence', 'missing', 'spell', 'memory', 'move'];
+// La voiture avance : au temps pour les jeux, au nombre d'exercices pour la révision et les nouveautés.
 function progress() {
-  const plan = planFor(dayIndex, partOf(state.step)), pos = plan.indexOf(state.step);
-  if (pos < 0) return;
-  const secs = x => STEPS[x].min * 60;
-  const total = plan.reduce((a, x) => a + secs(x), 0), before = plan.slice(0, pos).reduce((a, x) => a + secs(x), 0);
-  const pct = Math.min(100, (before + Math.min(state.spent, secs(state.step))) / total * 100);
+  const s = STEPS[state.step]; if (!s || dayIndex === undefined) return;
+  const plan = planFor(dayIndex, s.part), pos = plan.indexOf(state.step); if (pos < 0) return;
+  const frac = s.count ? (Q && Q.steps.length ? Q.i / Q.steps.length : 0) : Math.min(1, state.spent / (s.min * 60));
+  const total = plan.reduce((a, x) => a + STEPS[x].min, 0), before = plan.slice(0, pos).reduce((a, x) => a + STEPS[x].min, 0);
+  const pct = Math.min(100, (before + s.min * frac) / total * 100);
   const bar = $('.track i'); if (bar) { bar.style.width = pct + '%'; $('.track b').style.left = pct + '%'; }
 }
 
 /* ---------- La page d'un jour : entraînement, lecture, puis anglais ---------- */
 const partsOf = d => ((state.parts ||= {})[d] ||= {});
 function dayView(d) {
-  stopTimers(); running = false; lessonAfter = null;
+  stopTimers(); running = false; lessonAfter = null; Q = null; dayIndex = d;
   const done = !!state.done[d], p = partsOf(d), readDone = done || p.r, engDone = done || p.e;
-  const task = (id, icon, title, sub, ok, locked) => `<button class="task ${ok ? 'ok' : ''}" id="${id}" ${locked ? 'disabled' : ''}><span>${ok ? '✅' : locked ? '🔒' : icon}</span><b>${title}</b><small>${sub}</small></button>`;
+  const route = part => planFor(d, part).map(x => STEPS[x].icon).join(' ');
+  const task = (id, icon, title, sub, ok, locked) => `<button class="task ${ok ? 'ok' : ''} ${!ok && !locked && id !== 'warm' ? 'next' : ''}" id="${id}" ${locked ? 'disabled' : ''}><span>${ok ? '✅' : locked ? '🔒' : icon}</span><b>${title}</b><small>${sub}</small></button>`;
   app.innerHTML = `<div class="row"><button class="small" id="back">🏠</button></div><h2>Day ${d + 1}</h2>
-  <div class="card">${task('warm', '🔤', '1. Training: Alphabet', 'Practise your letters, every day', false, false)}
-  ${task('readpart', '📚', '2. Reading', '20 minutes', readDone, false)}
-  ${task('engpart', '🌍', '3. English', '25 minutes', engDone, !readDone)}</div>
+  <div class="card">${task('warm', '🔤', 'Warm-up: Alphabet', 'Trace your letters (any time)', false, false)}
+  ${task('readpart', '📚', '1. Reading', route('r'), readDone, false)}
+  ${task('engpart', '🌍', '2. English', route('e'), engDone, !readDone)}</div>
   ${done ? `<div class="card center"><p class="stamp">${STICKERS[d % STICKERS.length]}<span>✔ Day ${d + 1} done!</span></p></div>` : ''}`;
   $('#back').onclick = home;
   $('#warm').onclick = () => { alphabetView(); $('#back').onclick = () => dayView(d); };
   $('#readpart').onclick = () => startPart(d, 'r');
   $('#engpart').onclick = () => startPart(d, 'e');
+  if (!done) later(() => say(readDone ? 'Now, English! Tap the English button.' : 'Tap Reading to start!', .85), 400);
   scrollTo(0, 0);
 }
 function startPart(d, part) {
   dayIndex = d; D = PROGRAM[d];
   // Reprendre là où il s'est arrêté, sinon commencer la partie.
-  if (state.day !== d || partOf(state.step) !== part || !planFor(d, part).includes(state.step)) { state.day = d; state.step = planFor(d, part)[0]; state.spent = 0; }
-  save();
-  if (part === 'r' && d < LESSONS.length && !partsOf(d).lesson && state.step === 1 && !state.spent) {
-    lessonAfter = () => { partsOf(d).lesson = true; lessonAfter = null; save(); intro(); };
-    return lessonSoundsStep(d, 0);
-  }
-  intro();
+  if (state.day !== d || STEPS[state.step]?.part !== part || !planFor(d, part).includes(state.step)) { state.day = d; state.step = planFor(d, part)[0]; state.spent = 0; }
+  save(); intro();
 }
-function frame(html) {
+// Consigne lue à voix haute (les deux premières fois), puis le mot ou le son à trouver.
+let instr = '', instrUsed = false;
+const heardInstr = {};
+const speakable = t => t.replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF\uFE0F\u200D]/gu, '').trim();
+function thenSay(fn) {
+  instrUsed = true;
+  if (!instr) return later(fn, 300);
+  let gone = false; const go = () => { if (!gone) { gone = true; later(fn, 250); } };
+  later(() => say(instr, .85, go), 300); later(go, 1300 + instr.length * 95);
+}
+function frame(html, title) {
   stopTimers(); slipped = false;
-  app.innerHTML = `<div class="top"><button class="small" id="home">🏠</button><div class="track"><i></i><b>🏎️</b></div><button class="small" id="skip" aria-label="Parent: hold to skip">⏭</button></div>
-  <h2>${STEPS[state.step].part} · ${STEPS[state.step].name}</h2>${html}`;
-  $('#home').onclick = () => { save(); home(); };
+  const s = STEPS[state.step];
+  app.innerHTML = `<div class="top"><button class="small" id="home" aria-label="Stop">🏠</button><div class="track"><i></i><b>🏎️</b></div><button class="small" id="skip" aria-label="Parent: hold to skip">⏭</button></div>
+  <h2>${title || (s ? `${AREAS[s.part]} · ${s.name}` : '')}</h2>${html}`;
+  $('#home').onclick = askStop;
   const help = $('.card p');
+  instr = ''; instrUsed = false;
   if (help) {
+    const text = speakable(help.textContent), n = heardInstr[text] = (heardInstr[text] || 0) + 1;
+    if (n <= 2) instr = text;
+    later(() => { if (!instrUsed && instr) say(instr, .85); }, 350);
     const b = document.createElement('button'); b.className = 'small'; b.textContent = '👂 Help';
-    const text = help.textContent; b.onclick = () => say(text, .8); help.append(' ', b);
+    b.onclick = () => say(text, .8); help.append(' ', b);
   }
   // Appui long de 2 s pour passer (réservé au parent)
   const skip = $('#skip'); let hold;
@@ -330,12 +356,23 @@ function frame(html) {
   skip.onpointerup = skip.onpointerleave = () => clearTimeout(hold);
   progress();
 }
+// Le bouton maison demande d'abord : on ne quitte pas une séance par erreur.
+function askStop() {
+  const was = running; running = false;
+  const o = document.createElement('div'); o.className = 'overlay';
+  o.innerHTML = `<div class="card center"><div class="huge">🛑</div><h2>Stop now?</h2><div class="row"><button class="big" id="keep">▶ Keep going</button><button id="leave">🏠 Stop</button></div></div>`;
+  document.body.append(o); say('Do you want to stop?', .85);
+  o.querySelector('#keep').onclick = () => { o.remove(); running = was; };
+  o.querySelector('#leave').onclick = () => { o.remove(); save(); home(); };
+}
 function intro() {
   running = false; stopTimers();
   const s = STEPS[state.step];
-  frame(`${mascot()}<div class="card center"><p>${s.part} · ${s.min} minutes</p><div class="row"><button class="big" id="ok">Start ▶</button></div></div>`);
+  if (s.skip?.()) return finishStep();
+  const plan = planFor(dayIndex, s.part), pos = plan.indexOf(state.step);
+  frame(`<div class="route">${plan.map((x, k) => `<span class="${k < pos ? 'past' : k === pos ? 'on' : ''}">${STEPS[x].icon}</span>`).join('<i>›</i>')}</div>
+  <div class="card center"><div class="huge">${s.icon}</div><h2>${s.name}</h2><p>${s.tell}</p><div class="row"><button class="big pulse" id="ok">Start ▶</button></div></div>`);
   $('#ok').onclick = () => { running = true; round = 0; s.run(); };
-  say(s.name);
 }
 // Après chaque manche : nouvelle manche tant que le temps de l'activité n'est pas écoulé.
 function again() {
@@ -343,30 +380,29 @@ function again() {
   if (state.spent >= STEPS[state.step].min * 60) finishStep(); else STEPS[state.step].run();
 }
 function finishStep() {
-  running = false; stopTimers();
-  const part = partOf(state.step), plan = planFor(dayIndex, part), next = plan[plan.indexOf(state.step) + 1];
+  running = false; stopTimers(); Q = null;
+  const part = STEPS[state.step].part, plan = planFor(dayIndex, part), next = plan[plan.indexOf(state.step) + 1];
   state.spent = 0;
   if (next === undefined) return finishPart(part);
   state.step = next; save();
-  if ([3, 9, 12].includes(next)) pause(); else intro();
+  if (PAUSE_BEFORE.includes(next)) pause(); else intro();
 }
 function pause() {
-  const msg = BREAKS[[3, 6, 9, 12].indexOf(state.step) % BREAKS.length];
+  const msg = BREAKS[PAUSE_BEFORE.indexOf(state.step) % BREAKS.length];
   frame(`<div class="card center"><div class="huge">🚩</div><h2>Pit stop!</h2><p>${msg}</p><div class="row"><button class="big" id="ok">I am ready!</button></div></div>`);
   $('#ok').onclick = intro;
-  say('Pit stop! ' + msg.replace(/[^\x00-\x7F]/g, ''));
 }
 // Une partie terminée est validée ; les deux parties valident le jour.
 function finishPart(part) {
   const p = partsOf(dayIndex);
-  p[part] = today(); state.step = 0; state.spent = 0; save();
+  p[part] = today(); state.step = null; state.spent = 0; save();
   if (p.r && p.e && !state.done[dayIndex]) return finishDay();
   app.innerHTML = `<h1>Well done! ✅</h1><div class="card center"><div class="huge">${part === 'r' ? '📚' : '🌍'}</div><h2>${part === 'r' ? 'Reading' : 'English'} is done!</h2><div class="row"><button class="big" id="ok">Next ▶</button></div></div>`;
   $('#ok').onclick = () => dayView(dayIndex); confetti(30); say('Well done!');
 }
 function finishDay() {
   state.done[dayIndex] = today(); save();
-  app.innerHTML = `<h1>Finish line! 🏁</h1><div class="card center"><div class="huge">🏆</div><h2>Day ${dayIndex + 1} complete!</h2><p class="stamp">${STICKERS[dayIndex % STICKERS.length]}<span>✔ ${new Date().toLocaleDateString('en-GB', { day:'numeric', month:'long' })}</span></p><p>You have ⭐ ${state.stars} stars.</p><div class="row"><button class="big" id="ok">Hooray!</button></div></div>`;
+  app.innerHTML = `<h1>Finish line! 🏁</h1><div class="card center"><div class="huge">🏆</div><h2>Day ${dayIndex + 1} complete!</h2><p class="stamp">${STICKERS[dayIndex % STICKERS.length]}<span>✔ ${new Date().toLocaleDateString('en-GB', { day:'numeric', month:'long' })}</span></p><p>You have ⭐ ${state.stars} stars and 🧠 ${learned()} things in your brain.</p><div class="row"><button class="big" id="ok">Hooray!</button></div></div>`;
   $('#ok').onclick = home; confetti(50); say('Finish line! You are a champion!');
 }
 
@@ -386,24 +422,33 @@ const pool = () => PROGRAM.slice(Math.max(0, dayIndex - 3), dayIndex + 1).flatMa
   .filter((w, i, a) => a.findIndex(y => y[0] === w[0]) === i);
 const others = (list, item, n) => shuffle(list.filter(x => x[1] !== item[1])).filter((x, i, a) => a.findIndex(y => y[1] === x[1]) === i).slice(0, n);
 
-function choices(options, good, html, onGood) {
-  const box = $('.choices');
+// Après une erreur : on fait réentendre. Après deux (ou une, en mode Try) : la bonne réponse clignote.
+function choices(options, good, html, onGood, opts = {}) {
+  const box = $('.choices'); let miss = 0, goodBtn;
   shuffle(options).forEach(o => {
     const b = document.createElement('button'); b.className = 'pic'; b.innerHTML = html(o);
+    if (o === good) goodBtn = b;
     b.onclick = () => {
       if (box.dataset.won) return;
-      if (o === good) { box.dataset.won = 1; b.classList.add('good'); reward(); onGood(); }
-      else { b.classList.add('bad'); beep(false); setTimeout(() => b.classList.remove('bad'), 500); }
+      if (o === good) { box.dataset.won = 1; b.classList.remove('hint'); b.classList.add('good'); const first = !miss; reward(opts.quiz !== false); onGood(first); }
+      else {
+        miss++; b.classList.add('bad'); b.disabled = true; beep(false);
+        later(() => $('#hear')?.click(), 450);
+        if (miss >= (opts.hintAfter || 2)) goodBtn.classList.add('hint');
+      }
     };
     box.append(b);
   });
+}
+// Pour les jeux de lettres à placer : après deux erreurs, la bonne lettre clignote.
+function tileMiss(bank, want, m) {
+  if (++m.miss < 2) return;
+  [...bank.children].find(x => x.textContent === want && !x.disabled)?.classList.add('hint');
 }
 
 /* ---------- Alphabet ---------- */
 const ABC = 'abcdefghijklmnopqrstuvwxyz'.split('');
 const key = l => l === 'q' ? 'qu' : l;
-let abcQueue = [];
-const nextLetter = () => (abcQueue.length || (abcQueue = shuffle(ABC)), abcQueue.pop());
 // Tracer la lettre au doigt ou à la souris par-dessus le modèle
 function tracePad(letter) {
   const c = $('#pad'), x = c.getContext('2d');
@@ -439,32 +484,6 @@ function alphabetView(letter) {
   if (letter) bindLetter(letter);
   scrollTo(0, 0);
 }
-function alphaGame() {
-  // À partir du niveau 3, on ne trace plus : uniquement des questions.
-  const l = nextLetter(), mode = lvl() >= 3 ? 1 + round % 3 : round % 4;
-  const four = good => [good, ...shuffle(ABC.filter(x => x !== good)).slice(0, lvl() + 1)];
-  const ask = html => frame(`<div class="card center">${html}<div class="choices"></div></div>`);
-  const done = () => { playSound(key(l)); later(again, 1400); };
-  if (mode === 0) {
-    frame(letterCard(l, '<button class="big" id="ok">Next ▶</button>'));
-    bindLetter(l); $('#ok').onclick = () => { reward(false); again(); };
-    later(() => playSound(key(l)), 300);
-  } else if (mode === 1) {
-    ask(`<p>Find the small letter.</p><div class="word">${l.toUpperCase()}</div>`);
-    choices(four(l), l, o => o, done);
-  } else if (mode === 2) {
-    ask(`<p>Listen to the sound. Which letter is it?</p><div class="row"><button class="blue" id="hear">🔊 Again</button></div>`);
-    // c et k font le même son : on ne les propose pas ensemble
-    const twin = { c:'k', k:'c' }[l];
-    choices(four(l).map(x => x === twin ? ABC.find(y => !'ck'.includes(y) && y > 'u') : x), l, o => o, done);
-    $('#hear').onclick = () => playSound(key(l)); later(() => playSound(key(l)), 300);
-  } else {
-    const i = Math.max(2, ABC.indexOf(l)), good = ABC[i];
-    ask(`<p>Which letter comes next?</p><div class="word">${ABC[i - 2]} ${ABC[i - 1]} ?</div>`);
-    choices(four(good), good, o => o, () => { say(good.toUpperCase() + '.'); later(again, 1400); });
-  }
-}
-
 /* ---------- Associations de deux lettres ---------- */
 const KINDS = { family:['🏠 Word families', 'Read the two letters together.'], team:['🤝 Two letters, one sound', 'These two letters make one sound.'], blend:['🚂 Two letters, two sounds', 'Say both sounds, fast.'] };
 const mark = (w, t) => w.replace(t, `<mark>${t}</mark>`);
@@ -481,7 +500,7 @@ function teamQuiz(list, round, next) {
   const html = `<div class="card center"><div class="huge">${e}</div><p>${gap ? 'Which two letters are missing?' : 'Listen. Which two letters can you hear?'}</p>
   ${gap ? `<div class="word">${w.replace(t, '__')}</div>` : ''}<div class="row"><button class="blue" id="hear">🔊 Listen</button></div><div class="choices"></div></div>`;
   next(html);
-  $('#hear').onclick = () => say(w, .65); later(() => say(w, .65), 300);
+  $('#hear').onclick = () => say(w, .65); thenSay(() => say(w, .65));
   return { team:t, word:w, options:[t, ...wrong] };
 }
 function teamsView(t) {
@@ -538,32 +557,12 @@ function textView(i) {
 }
 
 /* ---------- Lecture ---------- */
-function soundGame() {
-  const known = soundsUpTo(dayIndex);
-  const fresh = D.new.length ? D.new : shuffle(known).slice(0, 4);
-  if (round < fresh.length) {
-    const g = fresh[round], [w, e] = SOUNDS[g];
-    frame(`<div class="card center"><div class="letters"><button class="tile" id="g">${g}</button></div><div class="huge">${e}</div>
-    <div class="word">${w.replace(g, `<mark>${g}</mark>`)}</div><p>Listen, then say the <b>sound</b> — not the letter name.</p>
-    <div class="row"><button id="hear">🔊 Listen</button><button class="big" id="ok">I said it!</button></div></div>`);
-    $('#g').onclick = $('#hear').onclick = () => playSound(g);
-    $('#ok').onclick = () => { reward(false); again(); };
-    later(() => playSound(g), 300);
-  } else {
-    const g = shuffle(round % 2 ? fresh : known)[0], good = [g, SOUNDS[g][1]];
-    const all = known.map(k => [k, SOUNDS[k][1]]);
-    frame(`<div class="card center"><p>Which picture goes with this sound?</p><div class="letters"><button class="tile" id="g">${g} 🔊</button></div><div class="choices"></div></div>`);
-    $('#g').onclick = () => playSound(g);
-    choices([good, ...others(all, good, lvl() + 1)], good, o => o[1], () => { say(SOUNDS[g][0]); later(again, 1300); });
-    later(() => playSound(g), 300);
-  }
-}
 function blendGame() {
   const words = round < D.words.length ? D.words : pool();
   const item = words[round % words.length], parts = split(item[0]);
   if (lvl() >= 3) {
     frame(`<div class="card center"><p>Read the word by yourself. Which picture is it?</p><div class="word">${item[0]}</div><div class="choices"></div></div>`);
-    choices([item, ...others(pool(), item, lvl() + 1)], item, o => o[1], () => { say(item[0]); later(again, 1400); });
+    choices([item, ...others(pool(), item, lvl() + 1)], item, o => o[1], first => { touched(ITEM('w', item[0]), first); say(item[0]); later(again, 1400); });
     return;
   }
   frame(`<div class="card center"><p>Tap each sound, from left to right. Then blend!</p>
@@ -578,7 +577,7 @@ function blendGame() {
     $('#blend').disabled = true;
     // La voix ne dit pas le mot : l'enfant le lit lui-même, puis choisit l'image.
     $('#after').innerHTML = `<p>Slide the sounds together. Which picture is it?</p><div class="choices"></div>`;
-    choices([item, ...others(pool(), item, lvl() + 1)], item, o => o[1], () => { say(item[0]); later(again, 1500); });
+    choices([item, ...others(pool(), item, lvl() + 1)], item, o => o[1], first => { touched(ITEM('w', item[0]), first); say(item[0]); later(again, 1500); });
   };
 }
 function buildGame() {
@@ -587,20 +586,20 @@ function buildGame() {
   if (round % 2) {
     const w = shuffle(words)[0];
     frame(`<div class="card center"><p>Read the word by yourself. Which picture is it?</p><div class="word">${w[0]}</div><div class="choices"></div></div>`);
-    choices([w, ...others(words, w, lvl() + 1)], w, o => o[1], () => { say(w[0]); later(again, 1400); });
+    choices([w, ...others(words, w, lvl() + 1)], w, o => o[1], first => { touched(ITEM('w', w[0]), first); say(w[0]); later(again, 1400); });
     return;
   }
   const parts = split(item[0]);
   const extra = shuffle(soundsUpTo(dayIndex).filter(s => !parts.includes(s))).slice(0, lvl() + 1);
   frame(`<div class="card center"><div class="huge">${item[1]}</div><div class="row"><button id="hear">🔊 Listen</button></div>
   <div class="letters">${parts.map(() => '<span class="slot"></span>').join('')}</div><div class="letters" id="bank"></div></div>`);
-  $('#hear').onclick = () => say(item[0], .6); later(() => say(item[0], .6), 300);
-  const slots = [...app.querySelectorAll('.slot')]; let n = 0;
+  $('#hear').onclick = () => say(item[0], .6); thenSay(() => say(item[0], .6));
+  const slots = [...app.querySelectorAll('.slot')], m = { miss:0 }; let n = 0;
   shuffle(parts.concat(extra)).forEach(p => {
     const b = document.createElement('button'); b.className = 'tile'; b.textContent = p;
     b.onclick = () => {
-      if (p !== parts[n]) { b.classList.add('bad'); beep(false); setTimeout(() => b.classList.remove('bad'), 500); return; }
-      playSound(p); slots[n++].textContent = p; b.disabled = true;
+      if (p !== parts[n]) { b.classList.add('bad'); beep(false); setTimeout(() => b.classList.remove('bad'), 500); tileMiss($('#bank'), parts[n], m); return; }
+      m.miss = 0; b.classList.remove('hint'); playSound(p); slots[n++].textContent = p; b.disabled = true;
       if (n === parts.length) { reward(); later(() => say(item[0]), 500); later(again, 1800); }
     };
     $('#bank').append(b);
@@ -633,21 +632,6 @@ function bindWords(onTap) {
     say(b.dataset.say, .7); b.classList.remove('lit'); void b.offsetWidth; b.classList.add('lit'); onTap?.(b);
   });
 }
-function dailyGame() {
-  const words = D.daily;
-  if (round % 2 === 0) {
-    frame(`<div class="card center"><p>Tap each picture. Listen and say the word.</p>${wordGrid(words)}<div class="row"><button class="big" id="ok" disabled>Next ▶</button></div></div>`);
-    const heard = new Set();
-    bindWords(b => { heard.add(b.dataset.say); if (heard.size === words.length) $('#ok').disabled = false; });
-    $('#ok').onclick = () => { reward(false); again(); };
-  } else {
-    const good = shuffle(words)[0];
-    frame(`<div class="card center"><p>Listen and find the picture.</p><div class="row"><button class="blue" id="hear">🔊 Again</button></div><div class="choices"></div></div>`);
-    $('#hear').onclick = () => say(good[0], .7);
-    choices(words.slice(), good, o => o[1], () => { $('.card p').textContent = good[0]; later(again, 1400); });
-    later(() => say(good[0], .7), 300);
-  }
-}
 // Imagier : les mots des jours déjà ouverts
 function pictureBook(d) {
   stopTimers(); running = false;
@@ -656,16 +640,6 @@ function pictureBook(d) {
   $('#back').onclick = home; bindWords(); scrollTo(0, 0);
 }
 
-function cardsGame() {
-  const E = D.english, [w, e] = E.words[round % E.words.length];
-  const second = round >= E.words.length;
-  frame(`<div class="card center"><p>${E.title}</p><div class="huge">${e}</div><div class="word">${second ? '❓' : w}</div>
-  <p>${second ? 'Say the word in English, then check.' : 'Listen and repeat.'}</p>
-  <div class="row"><button id="hear">🔊 ${second ? 'Check' : 'Listen'}</button><button class="big" id="ok">Next ▶</button></div></div>`);
-  $('#hear').onclick = () => { say(w, .7); $('.word').textContent = w; };
-  $('#ok').onclick = () => { reward(false); again(); };
-  if (!second) later(() => say(w, .7), 300);
-}
 function listenGame() {
   const E = D.english, sentence = round % 3 === 2;
   const list = sentence ? E.phrases : E.words;
@@ -678,22 +652,22 @@ function listenGame() {
   }
   frame(`<div class="card center"><p>Listen and find the picture.</p><div class="row"><button class="blue" id="hear">🔊 Again</button></div><div class="choices"></div></div>`);
   $('#hear').onclick = () => say(good[0], .75);
-  choices([good, ...others(list, good, lvl() + 1)], good, o => o[1], () => { $('.card p').textContent = good[0]; later(again, 1600); });
-  later(() => say(good[0], .75), 300);
+  choices([good, ...others(list, good, lvl() + 1)], good, o => o[1], first => { ['e', 'd'].forEach(k => touched(ITEM(k, good[0]), first)); $('.card p').textContent = good[0]; later(again, 1600); });
+  thenSay(() => say(good[0], .75));
 }
 function sentenceGame() {
   const E = D.english, [text, e] = E.phrases[round % E.phrases.length];
   const words = text.split(' ');
   frame(`<div class="card center"><div class="huge">${e}</div><div class="row"><button class="blue" id="hear">🔊 Listen</button></div>
   <div class="letters" id="line"></div><div class="letters" id="bank"></div></div>`);
-  $('#hear').onclick = () => say(text, .7); if (lvl() < 3) later(() => say(text, .7), 300);
-  let n = 0;
+  $('#hear').onclick = () => say(text, .7); if (lvl() < 3) thenSay(() => say(text, .7));
+  let n = 0; const m = { miss:0 };
   const trap = lvl() >= 4 ? shuffle(E.phrases.flatMap(x => x[0].split(' ')).filter(x => !words.includes(x))).slice(0, 1) : [];
   shuffle(words.concat(trap)).forEach(w => {
     const b = document.createElement('button'); b.textContent = w;
     b.onclick = () => {
-      if (w !== words[n]) { b.classList.add('bad'); beep(false); setTimeout(() => b.classList.remove('bad'), 500); return; }
-      n++; const s = document.createElement('button'); s.className = 'good'; s.textContent = w; $('#line').append(s); b.remove();
+      if (w !== words[n]) { b.classList.add('bad'); beep(false); setTimeout(() => b.classList.remove('bad'), 500); tileMiss($('#bank'), words[n], m); return; }
+      m.miss = 0; n++; const s = document.createElement('button'); s.className = 'good'; s.textContent = w; $('#line').append(s); b.remove();
       if (n === words.length) { reward(); later(() => say(text), 200); later(again, 2600); }
     };
     $('#bank').append(b);
@@ -715,13 +689,13 @@ function spellGame() {
   const traps = shuffle('abcdefghijklmnoprstuwy'.split('').filter(c => !parts.includes(c))).slice(0, lvl() - 1);
   frame(`<div class="card center"><div class="huge">${e}</div><p>Listen, then spell the word.</p><div class="row"><button id="hear">🔊 Listen</button></div>
   <div class="letters">${parts.map(() => '<span class="slot"></span>').join('')}</div><div class="letters" id="bank"></div></div>`);
-  $('#hear').onclick = () => say(w, .6); later(() => say(w, .6), 300);
-  const slots = [...app.querySelectorAll('.slot')]; let n = 0;
+  $('#hear').onclick = () => say(w, .6); thenSay(() => say(w, .6));
+  const slots = [...app.querySelectorAll('.slot')], m = { miss:0 }; let n = 0;
   shuffle(parts.concat(traps)).forEach(p => {
     const b = document.createElement('button'); b.className = 'tile'; b.textContent = p;
     b.onclick = () => {
-      if (p !== parts[n]) { b.classList.add('bad'); beep(false); setTimeout(() => b.classList.remove('bad'), 500); return; }
-      slots[n++].textContent = p; b.disabled = true;
+      if (p !== parts[n]) { b.classList.add('bad'); beep(false); setTimeout(() => b.classList.remove('bad'), 500); tileMiss($('#bank'), parts[n], m); return; }
+      m.miss = 0; b.classList.remove('hint'); slots[n++].textContent = p; b.disabled = true;
       if (n === parts.length) { reward(); later(() => say(w), 300); later(again, 1700); }
     };
     $('#bank').append(b);
@@ -854,6 +828,20 @@ async function record(g, btn) {
     setTimeout(() => recorder.state === 'recording' && recorder.stop(), 3000);
   } catch { alert('Le micro n\'est pas disponible. Autorisez-le, et utilisez l\'application en https.'); }
 }
+// Révision espacée : ce que l'enfant a appris, ce qui revient bientôt, ce qui lui résiste.
+function memoryCard() {
+  const all = Object.values(cards()), now = dayNo();
+  const strong = all.filter(c => c.ivl >= STRONG).length, due = all.filter(c => c.due <= now).length;
+  const week = Array.from({ length:7 }, (_, i) => all.filter(c => c.due === now + i + 1).length);
+  const hard = all.filter(c => c.lapses).sort((a, b) => b.lapses - a.lapses).slice(0, 10);
+  const label = { s:'son', w:'mot à lire', t:'mot-outil', e:'mot anglais', d:'mot du quotidien' };
+  return `<div class="card"><h2>🧠 Mémoire (révision espacée)</h2>
+  <p>Comme Anki : chaque son ou mot appris revient après 1 jour, puis 3 jours, puis à des intervalles de plus en plus longs, tant qu'il est réussi du premier coup. Une erreur le fait revenir dans la même séance, puis le lendemain. Chaque partie commence par les révisions du jour (15 au maximum).</p>
+  <p>Chaque nouveauté passe par trois écrans : <b>👀 Look</b> (on montre et on fait entendre), <b>✋ Try</b> (deux choix, aide immédiate), <b>🧠 Remember</b> (l'exercice de mémoire, qui compte).</p>
+  <p><b>${all.length}</b> éléments appris · <b>${strong}</b> bien sus (revus à 7 jours ou plus) · <b>${all.length - strong}</b> en cours · <b>${due}</b> à revoir aujourd'hui</p>
+  <p>À revoir les 7 prochains jours : ${week.map((n, i) => `J+${i + 1} : ${n}`).join(' · ')}</p>
+  ${hard.length ? `<p>Les plus difficiles : ${hard.map(c => `<b>${c.v}</b> (${label[c.k]}, ${c.lapses} oubli${c.lapses > 1 ? 's' : ''})`).join(', ')}</p>` : ''}</div>`;
+}
 async function parents() {
   const have = new Set(await rec('readonly', s => s.getAllKeys()) || []);
   app.innerHTML = `<div class="parent"><div class="row"><button class="small" id="back">← Retour</button></div>
@@ -870,6 +858,7 @@ async function parents() {
   <div class="card"><h2>🎙️ Les sons des lettres</h2><p><b>À faire si possible avant le jour 1.</b> La voix du téléphone ne sait pas bien prononcer un son isolé. Sans enregistrement, elle dit un mot repère (« sun » pour s). Enregistrez le son pur, sans « euh » à la fin : « sss », « mmm », et non « ess », « emm ». Pour le « o » anglais, pensez au début de « octopus ».</p>
   ${Object.keys(SOUNDS).map(g => `<div class="sound"><b style="font-size:24px;min-width:44px">${g}</b><span>${SOUNDS[g][1]} ${SOUNDS[g][0]}</span><span><button class="small" data-play="${g}">🔊</button> <button class="small" data-rec="${g}">🎙️ ${have.has(g) ? 'Refaire ✅' : 'Enregistrer'}</button></span></div>`).join('')}</div>
   <div class="card"><h2>🗓️ Programme des 3 semaines</h2>${PROGRAM.map((d, i) => `<p><b>Jour ${i + 1}</b> ${state.done[i] ? '✅ ' + state.done[i] : ''}<br>Lecture : ${d.new.length ? 'sons ' + d.new.join(', ') : 'révision'} (${d.words.map(w => w[0]).join(', ')})<br>Anglais : ${d.english.fr}<br>Mots du jour : ${d.daily.map(w => w[0]).join(', ')}</p>`).join('')}</div>
+  ${memoryCard()}
   <div class="card"><h2>📈 Niveaux</h2><p>Sur les ${WINDOW} dernières réponses : ${UP} justes du premier coup font monter d'un niveau, ${DOWN} ou moins font redescendre. Vous pouvez aussi choisir le niveau.</p>
   ${Object.entries(AREAS).map(([a, t]) => { const h = state.hist?.[a] || []; return `<div class="sound"><span><b>${t}</b><br>${h.length ? `${h.reduce((x, y) => x + y, 0)} justes sur ${h.length}` : 'pas encore de réponses'}</span><select data-level="${a}">${[1, 2, 3, 4].map(n => `<option value="${n}" ${lvl(a) === n ? 'selected' : ''}>Niveau ${n}</option>`).join('')}</select></div>`; }).join('')}</div>
   <div class="card"><h2>⚽ Reading School</h2><p>${Object.keys(state.school || {}).filter(k => /^\d+$/.test(k)).length} leçons terminées sur ${LESSONS.length}. Asseyez-vous à côté de lui pendant le livre et écoutez-le lire.</p>
@@ -889,7 +878,7 @@ async function parents() {
   $('#import').onchange = e => e.target.files[0] && importData(e.target.files[0]);
   app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => playSound(b.dataset.play));
   app.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => record(b.dataset.rec, b));
-  $('#unlock').onclick = () => { state.done[nextDay()] = 'passé'; state.step = state.spent = 0; save(); parents(); };
+  $('#unlock').onclick = () => { state.done[nextDay()] = 'passé'; state.step = null; state.spent = 0; save(); parents(); };
   $('#reset').onclick = () => { if (confirm('Effacer toute la progression ?')) { Object.assign(state, fresh()); save(); parents(); } };
 }
 
