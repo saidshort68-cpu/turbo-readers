@@ -5,12 +5,14 @@ const shuffle = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).
 
 /* ---------- Données de l'enfant : séparées du programme, gardées et converties à chaque nouvelle version ---------- */
 const APP_VERSION = '1.1';
-const SCHEMA = 2;                              // format des données ; augmente seulement si ce format change
+const SCHEMA = 4;                              // format des données ; augmente seulement si ce format change
 const NATIVE = window.AndroidBridge, KEY = window.BRIDGE_KEY || '';
 const fresh = () => ({ done:{}, day:0, step:0, spent:0, stars:0, time:'17:30', levels:{}, hist:{}, school:{}, parts:{}, theme:'auto' });
 // Une étape par changement de format. Une nouvelle version ajoute une étape, elle n'efface jamais rien.
 const MIGRATIONS = {
-  1: s => { s.levels ||= {}; s.hist ||= {}; s.school ||= {}; s.parts ||= {}; delete s.replay; delete s.englishOnly; }
+  1: s => { s.levels ||= {}; s.hist ||= {}; s.school ||= {}; s.parts ||= {}; delete s.replay; delete s.englishOnly; },
+  // Retour depuis la version 1.2 : ses étapes ont un nom, celles d'ici un numéro. La séance repart à zéro, tout le reste est gardé.
+  3: s => { s.step = 0; s.spent = 0; }
 };
 function migrate(s) {
   s = s && typeof s === 'object' ? s : {};

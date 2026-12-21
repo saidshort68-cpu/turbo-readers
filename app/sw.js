@@ -1,5 +1,5 @@
 // Fonctionne hors connexion : réseau d'abord, copie locale sinon.
-const CACHE = 'turbo-v10';
+const CACHE = 'turbo-v13';
 const FILES = ['./','index.html','style.css','content.js','app.js','school.js','fr.js','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))));
 self.addEventListener('fetch', e => {
