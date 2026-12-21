@@ -429,6 +429,23 @@ public class MainActivity extends Activity {
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, String.valueOf(id));
         }
 
+        // Aide en français : voix française le temps d'une phrase, puis la voix anglaise choisie est remise.
+        @JavascriptInterface
+        public boolean hasFrench() {
+            try { return "ok".equals(ttsStatus) && tts.isLanguageAvailable(Locale.FRANCE) >= TextToSpeech.LANG_AVAILABLE; } catch (Exception e) { return false; }
+        }
+
+        @JavascriptInterface
+        public void speakFr(String text, double rate, int id) {
+            if (!hasFrench()) { done(String.valueOf(id)); return; }
+            Voice before = null;
+            try { before = tts.getVoice(); } catch (Exception ignored) {}
+            tts.setLanguage(Locale.FRANCE);
+            tts.setSpeechRate((float) rate);
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, String.valueOf(id));
+            if (before != null) tts.setVoice(before); else tts.setLanguage(Locale.US);
+        }
+
         @JavascriptInterface public void stop() { if (tts != null) tts.stop(); }
     }
 
