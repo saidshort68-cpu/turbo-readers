@@ -1,21 +1,21 @@
 {
- "version": "1.2",
- "build": 6,
+ "version": "1.3",
+ "build": 7,
  "minApk": 3,
  "updateUrl": "https://saidshort68-cpu.github.io/turbo-readers/",
  "apkUrl": "https://github.com/saidshort68-cpu/turbo-readers/releases/latest/download/Turbo-Readers.apk",
  "files": {
-  "app.js": "b9033138d242385fa9b21283843c57fc2ebf6fb36d0592733cc5868e274658ff",
+  "app.js": "cd91b4363cf95444bacd960473c8ad626706dbfd79c5ddbd93ebb127a2f89748",
   "content.js": "8e80201a4001b469e005b9acc858f223a81ff16d9f8774eb33f239d2effcd996",
-  "fr.js": "6db466634ea8bacc89d6e6bb1e9d6f2f6d05ee0f7140b20aea4acdd86d64a712",
+  "fr.js": "593ad002d724dbed16c62da69058e15d45b8565a042eb95ad6b64ea9ded565c2",
   "icon-180.png": "5aee0b342793cf8bfefe373b173c923b7380d7ac9a6aa8ccac56f2ed5db7b114",
   "icon-192.png": "fdb80683ca20354b1ce3a2371fa5aa3971ba8ee737ee4b9ff92193353234a8e2",
   "icon-512.png": "5ff0e4b5c0ceb0d2d159c88dc99e643478c1d4416251b7430a590fe00d037304",
   "index.html": "459bc98b99d966436bfb04d7168672b3da20ba3e8a03d4b2967cd847aca8d64b",
-  "learn.js": "e502877c25eee1102e67701c72c3393574e3969018161aa161aa35c232b4c4b2",
+  "learn.js": "1fcd4f1202606fb20eafc2393207729af404a31e1dc59b96dce87c891a3c02a5",
   "manifest.webmanifest": "4a7f29a5e99f26c6338ab7bdf608be6023b2d905f676e365986ea13c0e3cda81",
-  "school.js": "487c54fa21523a312903ae14d6d092885b7123634882cb65a85b686fb3af6970",
-  "style.css": "7ea6af564fa82b986d0b94fd6212f2eca70f7d493ce1246ec60e0cfbb7678d33",
-  "sw.js": "c814f39eb1d9dd5c038d700486d58117af4f2a04421e5ab1b95bdf4d009ce8f8"
+  "school.js": "8a6e63e7d6c7bd39b495fbf59cd2673f1967bd68c91502bee7e22fba847e8193",
+  "style.css": "4b8a2c196210fb4c7592844d5c2608389946965d3168840d982051cf8de3819b",
+  "sw.js": "2a3a2032b36664447e31c6c5ee01a624aada5b13b70772e80bad5eb0a19a6b1a"
  }
 }
