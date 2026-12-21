@@ -56,8 +56,9 @@ const newItems = (d, part) => itemsOfDay(d, part).filter((it, i, a) => !known(it
 // Données d'une version précédente : ce qui a déjà été vu entre dans la révision, étalé sur une semaine.
 function seedCards(s) {
   const srs = s.srs ||= {}, now = dayNo(), days = new Set([...Object.keys(s.done || {}), ...Object.keys(s.school || {}).filter(k => /^\d+$/.test(k))]);
+  const half = Object.keys(s.parts || {}).filter(d => !days.has(d));
   let n = 0;
-  [...days].map(Number).filter(d => d < PROGRAM.length).sort((a, b) => a - b).forEach(d => ['r', 'e'].forEach(p => itemsOfDay(d, p).forEach(it => {
+  [...days, ...half].map(Number).filter(d => d < PROGRAM.length).sort((a, b) => a - b).forEach(d => ['r', 'e'].filter(p => days.has(String(d)) || s.parts[d][p]).forEach(p => itemsOfDay(d, p).forEach(it => {
     const id = cardId(it);
     if (!srs[id]) srs[id] = { k:it.k, v:it.v, e:it.e || '', due:now + (n++ % 7), ivl:1, ease:2.5, reps:1, lapses:0 };
   })));
