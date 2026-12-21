@@ -445,6 +445,17 @@ Remember=Souviens-toi
 Try=Essaie
 Look=Regarde
 Play=Jouer
+Finished!=Terminé !
+Play again=Rejouer
+Finish=Terminer
+Stop=Arrêter
+Now English=Maintenant, l'anglais
+Next letter=Lettre suivante
+Superstar!=Superstar !
+Great work!=Très bon travail !
+Good job! Keep going!=Bien joué ! Continue !
+Good try! Let's play again soon.=Bel effort ! On rejoue bientôt.
+Your book is in My Books. Read it to your family!=Ton livre est dans Mes livres. Lis-le à ta famille !
 Play Day 1 to fill your brain!=Joue le jour 1 pour remplir ton cerveau !`;
 
 const frKey = t => t.toLowerCase().replace(/[^a-z0-9' -]+/g, ' ').replace(/\s+/g, ' ').trim();

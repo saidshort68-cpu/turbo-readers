@@ -30,7 +30,7 @@ const clean = w => w.toLowerCase().replace(/[^a-z]/g, '');
 
 let lessonAfter = null; // suite à lancer quand la leçon fait partie du programme du jour
 function schoolView() {
-  stopTimers(); running = false; lessonAfter = null;
+  stopTimers(); running = false; lessonAfter = null; FS = null;
   const done = school(), next = LESSONS.findIndex((_, i) => !done[i]);
   app.innerHTML = `<div class="row"><button class="small" id="back">🏠</button></div><h2>⚽ Reading School</h2>
   <div class="card center"><p>One lesson a day. New sounds and words, then a football book!</p><div class="menu">${LESSONS.map((l, i) => `<button data-l="${i}" ${i === next || done[i] || next < 0 ? '' : 'disabled'}><span>${done[i] ? '🏆' : i === next ? '⚽' : '🔒'}</span>${i + 1}. ${l.title}</button>`).join('')}</div></div>
@@ -76,6 +76,6 @@ function lessonQuestion(i) {
   say(q);
   choices([good, ...wrong], good, o => o, () => {
     school()[i] ||= today(); save(); confetti(40); say('Well done! You read a whole book!');
-    later(() => lessonAfter ? lessonAfter() : page('🏆 Book finished!', `<div class="card center"><div class="huge">📕</div><p>"${LESSONS[i].title}" is in My Books. Read it to your family!</p></div>`), 1200);
+    later(() => lessonAfter ? lessonAfter() : endFree(), 2400);
   });
 }

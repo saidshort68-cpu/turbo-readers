@@ -88,7 +88,8 @@ function nextQ() {
   EX[phase](it, ok => {
     if (q !== Q) return;
     if (phase === 'play') {
-      grade(it, ok);
+      // Leçon refaite pour s'entraîner : elle ne rallonge pas les intervalles de révision.
+      Q.mode === 'practice' ? touched(it, ok) : grade(it, ok);
       // Raté : il revient un peu plus loin dans la même séance (une seule fois).
       if (!ok && !Q.again.has(cardId(it))) { Q.again.add(cardId(it)); Q.steps.splice(Math.min(Q.i + 4, Q.steps.length), 0, ['play', it]); }
     }
@@ -99,7 +100,7 @@ function nextQ() {
 /* ---------- Les écrans ---------- */
 const PHASES = [['look', '👀', 'Look'], ['try', '✋', 'Try'], ['play', '🧠', 'Remember']];
 function show(phase, html) {
-  const strip = Q?.mode === 'review'
+  const strip = Q?.mode === 'review' || Q?.mode === 'practice'
     ? `<div class="phases"><span class="on">🔁 Review</span></div>`
     : `<div class="phases">${PHASES.map(([p, i, t]) => `<span class="${p === phase ? 'on' : ''}">${i} ${t}</span>`).join('<i>›</i>')}</div>`;
   const count = Q ? `<p class="count">${Math.min(Q.i + 1, Q.steps.length)} / ${Q.steps.length}</p>` : '';
@@ -248,7 +249,9 @@ function learnGame() {
 // Reading School en dehors du programme : les nouveautés de la leçon, puis le livre.
 function lessonStart(i) {
   stopTimers(); running = false; lessonAfter = null; dayIndex = i;
-  runQueue(learnSteps(itemsOfDay(i, 'r').filter(x => !known(x))), () => bookPage(i, 0, 1, false), 'learn', `⚽ ${LESSONS[i].title}`);
+  const items = itemsOfDay(i, 'r'), fresh = items.filter(x => !known(x));
+  FS = { t:`⚽ ${LESSONS[i].title}`, ok:0, n:0, out:schoolView, again:() => lessonStart(i), extra:'<p>📕 Your book is in My Books. Read it to your family!</p>' };
+  runQueue(fresh.length ? learnSteps(fresh) : shuffle(items).map(it => ['play', it]), () => bookPage(i, 0, 1, false), fresh.length ? 'learn' : 'practice', `⚽ ${LESSONS[i].title}`);
 }
 
 /* ---------- Ce que je sais : chaque élément appris, coloré selon sa solidité ---------- */

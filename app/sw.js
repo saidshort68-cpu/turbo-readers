@@ -1,6 +1,6 @@
 // Fonctionne hors connexion : réseau d'abord, copie locale sinon.
 // La bêta a son propre cache : elle ne mélange jamais ses fichiers avec ceux de la vraie version.
-const CACHE = (/beta/i.test(location.pathname) ? 'turbo-beta-' : 'turbo-') + 'v12';
+const CACHE = (/beta/i.test(location.pathname) ? 'turbo-beta-' : 'turbo-') + 'v14';
 const FILES = ['./','index.html','style.css','content.js','app.js','school.js','learn.js','fr.js','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))));
 self.addEventListener('fetch', e => {

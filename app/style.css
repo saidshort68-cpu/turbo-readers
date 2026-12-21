@@ -161,3 +161,7 @@ body.night .phases span{background:#334155b3;color:#f1f5f9}body.night .phases sp
 body.night .stats span{background:#334155}
 body.night .say{color:#93c5fd}
 body.night .k.strong{background:#14532d;color:#dcfce7}body.night .k.grow{background:#422006;color:#fef3c7}body.night .k.due{background:#431407;color:#ffedd5}
+
+/* ---------- Note de fin de séance ---------- */
+.mark{display:inline-flex;align-items:baseline;gap:8px;background:#facc15;color:#1e293b;border-radius:28px;padding:10px 28px;margin:8px auto}
+.mark b{font-size:72px;line-height:1.1}.mark span{font-size:32px;font-weight:800}

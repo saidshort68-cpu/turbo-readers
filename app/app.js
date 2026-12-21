@@ -4,13 +4,13 @@ const today = () => new Date().toLocaleDateString('sv');
 const shuffle = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(x => x[1]);
 
 /* ---------- Données de l'enfant : séparées du programme, gardées et converties à chaque nouvelle version ---------- */
-const APP_VERSION = '1.2';
+const APP_VERSION = '1.3';
 const SCHEMA = 3;                              // format des données ; augmente seulement si ce format change
 const NATIVE = window.AndroidBridge, KEY = window.BRIDGE_KEY || '';
 // La version d'essai (bêta) garde ses données à part : elle ne touche jamais la vraie progression.
 const BETA = /beta/i.test(location.pathname), STORE = BETA ? 'turbo-beta' : 'turbo';
 if (BETA) document.body.classList.add('beta');
-const fresh = () => ({ done:{}, day:0, step:null, spent:0, srs:{}, stars:0, time:'17:30', levels:{}, hist:{}, school:{}, parts:{}, theme:'auto' });
+const fresh = () => ({ done:{}, day:0, step:null, spent:0, srs:{}, notes:[], tally:null, stars:0, time:'17:30', levels:{}, hist:{}, school:{}, parts:{}, theme:'auto' });
 // Une étape par changement de format. Une nouvelle version ajoute une étape, elle n'efface jamais rien.
 const MIGRATIONS = {
   1: s => { s.levels ||= {}; s.hist ||= {}; s.school ||= {}; s.parts ||= {}; delete s.replay; delete s.englishOnly; },
@@ -145,6 +145,7 @@ function levelUp(a) {
 }
 function reward(quiz = true) {
   if (quiz && running) score(!slipped);
+  if (quiz) tally(!slipped);
   slipped = false;
   state.stars++; save(); beep(true);
   if (state.stars % 8) return;
@@ -152,6 +153,43 @@ function reward(quiz = true) {
   g.innerHTML = 'GOAL!<span class="net">🥅</span><span class="ball">⚽</span>';
   fx.append(g); confetti(); setTimeout(() => g.remove(), 1700);
 }
+/* ---------- Séances notées : les exercices s'enchaînent tout seuls jusqu'à la note sur 20 ----------
+   Une réponse juste du premier coup compte ; une réponse trouvée après une erreur, ou avec la traduction, ne compte pas. */
+let FS = null; // séance libre en cours (hors programme du jour)
+function tally(ok) {
+  const s = FS || (running ? state.tally : null); if (!s) return;
+  s.n++; if (ok) s.ok++;
+}
+const mark20 = s => Math.round(s.ok / s.n * 20);
+function saveMark(s) {
+  if (!s?.n) return;
+  const all = state.notes ||= []; all.push({ k:s.k || '', t:s.t, date:today(), ok:s.ok, n:s.n });
+  // On garde les 200 dernières ; les séances libres les plus anciennes partent en premier.
+  if (all.length > 200) all.splice(Math.max(0, all.findIndex(x => !x.k)), 1);
+  save();
+}
+const lastMark = k => (state.notes || []).filter(x => x.k === k).pop();
+const cheer = m => m >= 18 ? 'Superstar! 🌟' : m >= 14 ? 'Great work! 💪' : m >= 10 ? 'Good job! Keep going! 👍' : 'Good try! Let\'s play again soon. 🌱';
+const markCard = s => s?.n ? `<div class="mark"><b>${mark20(s)}</b><span>/ 20</span></div><p>${cheer(mark20(s))}</p><p class="count">✅ ${s.ok} / ${s.n}</p>` : '';
+const sayMark = s => s?.n ? `You got ${mark20(s)} out of 20! ${speakable(cheer(mark20(s)))}` : 'Well done!';
+// next(i) affiche l'exercice i ; out() revient à la liste.
+function startFree(t, total, next, out) {
+  FS = { t, ok:0, n:0, i:0, total, next, out, again:() => startFree(t, total, next, out) };
+  next(0);
+}
+const freeCount = () => FS?.total ? `<p class="count">${FS.i + 1} / ${FS.total}</p>` : '';
+function freeNext(ms) {
+  const s = FS;
+  later(() => { if (s !== FS || !s) return; s.i++; s.i < s.total ? s.next(s.i) : endFree(); }, ms);
+}
+function endFree() {
+  const s = FS; stopTimers(); running = false; Q = null; FS = null; saveMark(s);
+  app.innerHTML = `<h1>Finished! 🏁</h1><div class="card center"><h2>${s.t}</h2>${markCard(s) || '<div class="huge">🏆</div>'}${s.extra || ''}
+  <div class="row"><button class="blue" id="again">🔁 Play again</button><button class="big" id="ok">Finish ✔</button></div></div>`;
+  $('#again').onclick = s.again; $('#ok').onclick = s.out;
+  confetti(40); later(() => say(sayMark(s), .85), 400); scrollTo(0, 0);
+}
+
 const mascot = () => `<svg class="mascot" viewBox="0 0 220 130" role="img" aria-label="Zoom the race car">
 <path d="M14 92q-4-30 30-34l24-30q8-9 22-9h42q18 0 28 16l14 24q34 4 34 30v8H14z" fill="#ef4444" stroke="#991b1b" stroke-width="4"/>
 <path d="M76 36q4-5 12-5h18v28H58zM118 31h14q10 0 16 9l11 19h-41z" fill="#e0f2fe"/>
@@ -164,7 +202,7 @@ ${[52,166].map(x => `<g class="spin"><circle cx="${x}" cy="100" r="22" fill="#1e
 const nextDay = () => { const i = PROGRAM.findIndex((_, d) => !state.done[d]); return i < 0 ? 20 : i; };
 let greeted = false;
 function home() {
-  stopTimers(); running = false; Q = null;
+  stopTimers(); running = false; Q = null; FS = null;
   const n = nextDay(), all = Object.keys(state.done).length === 21;
   const playedToday = Object.values(state.done).includes(today());
   const msg = all ? 'You are a champion! 🏆' : playedToday ? 'Great job today! See you tomorrow.' : `Day ${n + 1} is ready!`;
@@ -229,16 +267,17 @@ function videos() {
   app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => play(`https://www.youtube-nocookie.com/embed/${b.dataset.v}?rel=0&playsinline=1`, 'https://www.youtube.com/watch?v=' + b.dataset.v, 'video'));
 }
 function podcasts() {
+  FS = null;
   mediaPage('🎧 Podcasts', `<div class="card center"><h2>No music · Slow and easy</h2><div class="menu">${EPISODES.map((x, i) => `<button data-e="${i}"><span>${x[1]}</span>${x[0]}</button>`).join('')}</div></div>
   <div class="card center"><h2>More (with music, faster)</h2>${PODCASTS.map(([id, t, d]) => `<div class="row"><button data-p="${id}">🎧 ${t}</button></div><p>${d}</p>`).join('')}</div>`);
-  app.querySelectorAll('[data-e]').forEach(b => b.onclick = () => episode(+b.dataset.e));
+  app.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { const e = +b.dataset.e; startFree('🎧 Podcasts', EPISODES.length, i => episode((e + i) % EPISODES.length), podcasts); });
   app.querySelectorAll('[data-p]').forEach(b => b.onclick = () => play('https://embed.podcasts.apple.com/us/podcast/id' + b.dataset.p, 'https://podcasts.apple.com/us/podcast/id' + b.dataset.p, 'podcast'));
 }
 let turn = 0;
 function episode(i) {
-  stopTimers(); turn++; running = false;
+  stopTimers(); turn++; running = false; slipped = false;
   const [title, pic, lines, question, good, ...wrong] = EPISODES[i];
-  app.innerHTML = `<div class="row"><button class="small" id="back">⬅</button></div><div class="card center"><div class="huge">${pic}</div><h2>${title}</h2>
+  app.innerHTML = `<div class="row"><button class="small" id="back">⬅</button></div>${freeCount()}<div class="card center"><div class="huge">${pic}</div><h2>${title}</h2>
   <div class="row"><button class="big" id="listen">▶ Listen</button><button id="stop">⏸ Stop</button></div>
   ${lines.map((l, n) => `<p class="line" data-n="${n}">${l}</p>`).join('')}</div><div class="card center"><h2>${question}</h2><div class="choices"></div></div>`;
   const rows = [...app.querySelectorAll('.line')];
@@ -254,7 +293,8 @@ function episode(i) {
   $('#stop').onclick = halt;
   rows.forEach((r, n) => r.onclick = () => { halt(); rows.forEach(x => x.classList.toggle('now', x === r)); say(lines[n], .65); });
   $('#back').onclick = () => { halt(); podcasts(); };
-  choices([good, ...wrong], good, o => o, () => say('Well done!'));
+  choices([good, ...wrong], good, o => o, () => { halt(); say('Well done!'); freeNext(1800); });
+  if (FS?.i) later(() => $('#listen').click(), 900); // les épisodes suivants démarrent tout seuls
   scrollTo(0, 0);
 }
 const STICKERS = ['🏎️','⚽','🏆','🚀','🏀','🚂','🥇'];
@@ -292,6 +332,11 @@ const planFor = (d, part) => part === 'r'
   : ['review_e', 'learn_e', 'listen', 'sentence', 'missing', 'spell', 'memory', 'move'];
 // La voiture avance : au temps pour les jeux, au nombre d'exercices pour la révision et les nouveautés.
 function progress() {
+  if (FS) {
+    const b = $('.track i'), pct = Q?.steps.length ? Q.i / Q.steps.length * 100 : 0;
+    if (b) { b.style.width = pct + '%'; $('.track b').style.left = pct + '%'; }
+    return;
+  }
   const s = STEPS[state.step]; if (!s || dayIndex === undefined) return;
   const plan = planFor(dayIndex, s.part), pos = plan.indexOf(state.step); if (pos < 0) return;
   const frac = s.count ? (Q && Q.steps.length ? Q.i / Q.steps.length : 0) : Math.min(1, state.spent / (s.min * 60));
@@ -303,26 +348,28 @@ function progress() {
 /* ---------- La page d'un jour : entraînement, lecture, puis anglais ---------- */
 const partsOf = d => ((state.parts ||= {})[d] ||= {});
 function dayView(d) {
-  stopTimers(); running = false; lessonAfter = null; Q = null; dayIndex = d;
+  stopTimers(); running = false; lessonAfter = null; Q = null; FS = null; dayIndex = d;
   const done = !!state.done[d], p = partsOf(d), readDone = done || p.r, engDone = done || p.e;
+  const note = part => { const m = lastMark(d + part); return m ? `📝 ${mark20(m)} / 20` : route(part); };
   const route = part => planFor(d, part).map(x => STEPS[x].icon).join(' ');
   const task = (id, icon, title, sub, ok, locked) => `<button class="task ${ok ? 'ok' : ''} ${!ok && !locked && id !== 'warm' ? 'next' : ''}" id="${id}" ${locked ? 'disabled' : ''}><span>${ok ? '✅' : locked ? '🔒' : icon}</span><b>${title}</b><small>${sub}</small></button>`;
   app.innerHTML = `<div class="row"><button class="small" id="back">🏠</button></div><h2>Day ${d + 1}</h2>
   <div class="card">${task('warm', '🔤', 'Warm-up: Alphabet', 'Trace your letters (any time)', false, false)}
-  ${task('readpart', '📚', '1. Reading', route('r'), readDone, false)}
-  ${task('engpart', '🌍', '2. English', route('e'), engDone, !readDone)}</div>
+  ${task('readpart', '📚', '1. Reading', readDone ? note('r') : route('r'), readDone, false)}
+  ${task('engpart', '🌍', '2. English', engDone ? note('e') : route('e'), engDone, !readDone)}</div>
   ${done ? `<div class="card center"><p class="stamp">${STICKERS[d % STICKERS.length]}<span>✔ Day ${d + 1} done!</span></p></div>` : ''}`;
   $('#back').onclick = home;
-  $('#warm').onclick = () => { alphabetView(); $('#back').onclick = () => dayView(d); };
+  $('#warm').onclick = () => alphabetView('a', () => dayView(d));
   $('#readpart').onclick = () => startPart(d, 'r');
   $('#engpart').onclick = () => startPart(d, 'e');
   if (!done) later(() => say(readDone ? 'Now, English! Tap the English button.' : 'Tap Reading to start!', .85), 400);
   scrollTo(0, 0);
 }
 function startPart(d, part) {
-  dayIndex = d; D = PROGRAM[d];
+  dayIndex = d; D = PROGRAM[d]; FS = null;
   // Reprendre là où il s'est arrêté, sinon commencer la partie.
-  if (state.day !== d || STEPS[state.step]?.part !== part || !planFor(d, part).includes(state.step)) { state.day = d; state.step = planFor(d, part)[0]; state.spent = 0; }
+  if (state.day !== d || STEPS[state.step]?.part !== part || !planFor(d, part).includes(state.step)) { state.day = d; state.step = planFor(d, part)[0]; state.spent = 0; state.tally = null; }
+  if (state.tally?.k !== d + part) state.tally = { k:d + part, t:`Day ${d + 1} · ${AREAS[part]}`, ok:0, n:0 };
   save(); intro();
 }
 // Consigne lue à voix haute (les deux premières fois), puis le mot ou le son à trouver.
@@ -352,6 +399,7 @@ function frame(html, title) {
   }
   // Appui long de 2 s pour passer (réservé au parent)
   const skip = $('#skip'); let hold;
+  if (FS) skip.style.visibility = 'hidden';
   skip.onpointerdown = () => hold = setTimeout(finishStep, 2000);
   skip.onpointerup = skip.onpointerleave = () => clearTimeout(hold);
   progress();
@@ -372,7 +420,15 @@ function intro() {
   const plan = planFor(dayIndex, s.part), pos = plan.indexOf(state.step);
   frame(`<div class="route">${plan.map((x, k) => `<span class="${k < pos ? 'past' : k === pos ? 'on' : ''}">${STEPS[x].icon}</span>`).join('<i>›</i>')}</div>
   <div class="card center"><div class="huge">${s.icon}</div><h2>${s.name}</h2><p>${s.tell}</p><div class="row"><button class="big pulse" id="ok">Start ▶</button></div></div>`);
-  $('#ok').onclick = () => { running = true; round = 0; s.run(); };
+  const go = () => { running = true; round = 0; s.run(); }, screen = app.firstElementChild;
+  $('#ok').onclick = go;
+  // Démarre tout seul après la consigne (sauf si on a mis en pause, ou si on est en train de traduire).
+  const auto = () => {
+    if (!document.contains(screen)) return;
+    if (document.hidden || frOn || $('.overlay')) return later(auto, 700);
+    go();
+  };
+  thenSay(() => later(auto, 1500));
 }
 // Après chaque manche : nouvelle manche tant que le temps de l'activité n'est pas écoulé.
 function again() {
@@ -394,16 +450,19 @@ function pause() {
 }
 // Une partie terminée est validée ; les deux parties valident le jour.
 function finishPart(part) {
-  const p = partsOf(dayIndex);
-  p[part] = today(); state.step = null; state.spent = 0; save();
+  const p = partsOf(dayIndex), s = state.tally, d = dayIndex;
+  p[part] = today(); state.step = null; state.spent = 0; state.tally = null; saveMark(s); save();
   if (p.r && p.e && !state.done[dayIndex]) return finishDay();
-  app.innerHTML = `<h1>Well done! ✅</h1><div class="card center"><div class="huge">${part === 'r' ? '📚' : '🌍'}</div><h2>${part === 'r' ? 'Reading' : 'English'} is done!</h2><div class="row"><button class="big" id="ok">Next ▶</button></div></div>`;
-  $('#ok').onclick = () => dayView(dayIndex); confetti(30); say('Well done!');
+  app.innerHTML = `<h1>Well done! ✅</h1><div class="card center"><div class="huge">${part === 'r' ? '📚' : '🌍'}</div><h2>${part === 'r' ? 'Reading' : 'English'} is done!</h2>${markCard(s)}<div class="row"><button class="small" id="stop">🏠 Stop</button><button class="big pulse" id="ok">${p.e ? 'Finish ✔' : 'Now English ▶'}</button></div></div>`;
+  $('#ok').onclick = () => p.e ? dayView(d) : startPart(d, 'e');
+  $('#stop').onclick = home; confetti(30); say(sayMark(s), .85);
 }
 function finishDay() {
   state.done[dayIndex] = today(); save();
-  app.innerHTML = `<h1>Finish line! 🏁</h1><div class="card center"><div class="huge">🏆</div><h2>Day ${dayIndex + 1} complete!</h2><p class="stamp">${STICKERS[dayIndex % STICKERS.length]}<span>✔ ${new Date().toLocaleDateString('en-GB', { day:'numeric', month:'long' })}</span></p><p>You have ⭐ ${state.stars} stars and 🧠 ${learned()} things in your brain.</p><div class="row"><button class="big" id="ok">Hooray!</button></div></div>`;
-  $('#ok').onclick = home; confetti(50); say('Finish line! You are a champion!');
+  const marks = ['r', 'e'].map(x => [x, lastMark(dayIndex + x)]).filter(x => x[1]);
+  const total = marks.reduce((a, [, m]) => ({ ok:a.ok + m.ok, n:a.n + m.n }), { ok:0, n:0 });
+  app.innerHTML = `<h1>Finish line! 🏁</h1><div class="card center"><div class="huge">🏆</div><h2>Day ${dayIndex + 1} complete!</h2><p class="stamp">${STICKERS[dayIndex % STICKERS.length]}<span>✔ ${new Date().toLocaleDateString('en-GB', { day:'numeric', month:'long' })}</span></p>${markCard(total)}<p>${marks.map(([x, m]) => `${AREAS[x]} : <b>${mark20(m)} / 20</b>`).join('<br>')}</p><p>You have ⭐ ${state.stars} stars and 🧠 ${learned()} things in your brain.</p><div class="row"><button class="big" id="ok">Hooray!</button></div></div>`;
+  $('#ok').onclick = home; confetti(50); say('Finish line! ' + (total.n ? sayMark(total) : 'You are a champion!'), .85);
 }
 
 /* ---------- Outils de jeu ---------- */
@@ -475,13 +534,14 @@ function bindLetter(l) {
   $('#sound').onclick = () => playSound(key(l));
   tracePad(l);
 }
-function alphabetView(letter) {
-  stopTimers(); running = false;
+function alphabetView(letter, back = home) {
+  stopTimers(); running = false; FS = null;
   app.innerHTML = `<div class="row"><button class="small" id="back">🏠</button></div><h2>🔤 My Alphabet</h2>
-  ${letter ? letterCard(letter, '') : ''}<div class="card"><div class="abc">${ABC.map(l => `<button data-l="${l}" class="${l === letter ? 'lit' : ''}">${l.toUpperCase()}${l}</button>`).join('')}</div></div>`;
-  $('#back').onclick = home;
-  app.querySelectorAll('[data-l]').forEach(b => b.onclick = () => { alphabetView(b.dataset.l); playSound(key(b.dataset.l)); });
-  if (letter) bindLetter(letter);
+  ${letter ? letterCard(letter, `<button class="big" id="nextl">${letter === 'z' ? 'Finish ✔' : 'Next letter ▶'}</button>`) : ''}<div class="card"><div class="abc">${ABC.map(l => `<button data-l="${l}" class="${l === letter ? 'lit' : ''}">${l.toUpperCase()}${l}</button>`).join('')}</div></div>`;
+  $('#back').onclick = back;
+  const open = l => { alphabetView(l, back); playSound(key(l)); };
+  app.querySelectorAll('[data-l]').forEach(b => b.onclick = () => open(b.dataset.l));
+  if (letter) { bindLetter(letter); $('#nextl').onclick = () => { reward(false); letter === 'z' ? back() : open(ABC[ABC.indexOf(letter) + 1]); }; }
   scrollTo(0, 0);
 }
 /* ---------- Associations de deux lettres ---------- */
@@ -504,20 +564,20 @@ function teamQuiz(list, round, next) {
   return { team:t, word:w, options:[t, ...wrong] };
 }
 function teamsView(t) {
-  stopTimers(); running = false;
+  stopTimers(); running = false; FS = null;
   const team = TEAMS.find(x => x[0] === t);
   app.innerHTML = `<div class="row"><button class="small" id="back">🏠</button><button class="blue" id="quiz">⭐ Play</button></div><h2>🤝 Letter Teams</h2>
   ${team ? teamCard(team) : ''}${Object.entries(KINDS).map(([k, [name]]) => `<div class="card center"><h2 style="font-size:20px">${name}</h2><div class="abc">${TEAMS.filter(x => x[1] === k).map(x => `<button data-t="${x[0]}" class="${x[0] === t ? 'lit' : ''}">${x[0]}</button>`).join('')}</div></div>`).join('')}`;
   $('#back').onclick = home;
-  $('#quiz').onclick = () => teamsPlay(team ? [team] : TEAMS, 0);
+  $('#quiz').onclick = () => startFree(team ? `🤝 Letter Teams · ${t}` : '🤝 Letter Teams', team ? 6 : 10, i => teamsPlay(team ? [team] : TEAMS, i), () => teamsView());
   app.querySelectorAll('[data-t]').forEach(b => b.onclick = () => teamsView(b.dataset.t));
   bindWords(); scrollTo(0, 0);
 }
 function teamsPlay(list, n) {
-  stopTimers();
-  const q = teamQuiz(list, n, html => { app.innerHTML = `<div class="row"><button class="small" id="back">⬅</button></div>${html}`; });
+  stopTimers(); slipped = false;
+  const q = teamQuiz(list, n, html => { app.innerHTML = `<div class="row"><button class="small" id="back">⬅</button></div>${freeCount()}${html}`; });
   $('#back').onclick = () => teamsView();
-  choices(q.options, q.team, o => o, () => { say(q.word); later(() => teamsPlay(list, n + 1), 1500); });
+  choices(q.options, q.team, o => o, () => { say(q.word); freeNext(1500); });
 }
 function teamsGame() {
   const i = teamOfDay(dayIndex);
@@ -533,26 +593,26 @@ function teamsGame() {
 
 /* ---------- Lecture libre : les histoires des jours ouverts ---------- */
 function readingView(d) {
-  stopTimers(); running = false;
+  stopTimers(); running = false; FS = null;
   app.innerHTML = `<div class="row"><button class="small" id="back">🏠</button></div><h2>📚 My Texts</h2>
   <div class="card center"><div class="menu">${TEXTS.map((x, i) => `<button data-x="${i}"><span>${x[3]}</span>${x[0]}</button>`).join('')}</div></div><h2>My Stories</h2>
   ${PROGRAM.slice(0, d + 1).map((x, i) => `<div class="card center story"><h2>Story ${i + 1}</h2>${x.story.map(line => `<div>${line.split(' ').map(w => `<button data-w>${w}</button>`).join('')}</div>`).join('')}</div>`).reverse().join('')}`;
   $('#back').onclick = home;
   bindStory();
-  app.querySelectorAll('[data-x]').forEach(b => b.onclick = () => textView(+b.dataset.x));
+  app.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { const x = +b.dataset.x; startFree('📚 My Texts', 5, i => textView((x + i) % TEXTS.length), () => readingView(nextDay())); });
   scrollTo(0, 0);
 }
 const bindStory = () => app.querySelectorAll('.story [data-w]').forEach(b => b.onclick = () => say(b.textContent.replace(/[^A-Za-z' -]/g, ''), .6));
 function textView(i) {
-  stopTimers();
+  stopTimers(); slipped = false;
   const [title, lines, question, good, ...wrong] = TEXTS[i];
-  app.innerHTML = `<div class="row"><button class="small" id="back">⬅</button><button class="blue" id="all">🔊 Read to me</button></div>
+  app.innerHTML = `<div class="row"><button class="small" id="back">⬅</button><button class="blue" id="all">🔊 Read to me</button></div>${freeCount()}
   <div class="card center story"><h2>${title}</h2>${lines.map(l => `<div>${l.split(' ').map(w => `<button data-w>${w}</button>`).join('')}</div>`).join('')}</div>
   <div class="card center"><h2>${question}</h2><div class="choices"></div></div>`;
   $('#back').onclick = () => readingView(nextDay());
   $('#all').onclick = () => say(lines.join(' '), .7);
   bindStory();
-  choices([good, ...wrong], good, o => o, () => say('Well done!'));
+  choices([good, ...wrong], good, o => o, () => { say('Well done!'); freeNext(1800); });
   scrollTo(0, 0);
 }
 
@@ -842,6 +902,12 @@ function memoryCard() {
   <p>À revoir les 7 prochains jours : ${week.map((n, i) => `J+${i + 1} : ${n}`).join(' · ')}</p>
   ${hard.length ? `<p>Les plus difficiles : ${hard.map(c => `<b>${c.v}</b> (${label[c.k]}, ${c.lapses} oubli${c.lapses > 1 ? 's' : ''})`).join(', ')}</p>` : ''}</div>`;
 }
+// Les notes des séances, de la plus récente à la plus ancienne.
+function notesCard() {
+  const all = (state.notes || []).slice().reverse(), day = d => d.split('-').reverse().slice(0, 2).join('/');
+  return `<div class="card"><h2>📝 Notes sur 20</h2><p>Chaque séance s'enchaîne jusqu'à la fin et donne une note : la part des réponses justes du premier coup, ramenée sur 20. Une réponse trouvée après une erreur ou avec la traduction ne compte pas. Les écrans « Look » et « Try » ne sont pas notés.</p>
+  ${all.length ? all.slice(0, 20).map(x => `<div class="sound"><span>${day(x.date)} · ${x.t}</span><b>${mark20(x)} / 20</b></div>`).join('') : '<p>Pas encore de note.</p>'}</div>`;
+}
 async function parents() {
   const have = new Set(await rec('readonly', s => s.getAllKeys()) || []);
   app.innerHTML = `<div class="parent"><div class="row"><button class="small" id="back">← Retour</button></div>
@@ -858,6 +924,7 @@ async function parents() {
   <div class="card"><h2>🎙️ Les sons des lettres</h2><p><b>À faire si possible avant le jour 1.</b> La voix du téléphone ne sait pas bien prononcer un son isolé. Sans enregistrement, elle dit un mot repère (« sun » pour s). Enregistrez le son pur, sans « euh » à la fin : « sss », « mmm », et non « ess », « emm ». Pour le « o » anglais, pensez au début de « octopus ».</p>
   ${Object.keys(SOUNDS).map(g => `<div class="sound"><b style="font-size:24px;min-width:44px">${g}</b><span>${SOUNDS[g][1]} ${SOUNDS[g][0]}</span><span><button class="small" data-play="${g}">🔊</button> <button class="small" data-rec="${g}">🎙️ ${have.has(g) ? 'Refaire ✅' : 'Enregistrer'}</button></span></div>`).join('')}</div>
   <div class="card"><h2>🗓️ Programme des 3 semaines</h2>${PROGRAM.map((d, i) => `<p><b>Jour ${i + 1}</b> ${state.done[i] ? '✅ ' + state.done[i] : ''}<br>Lecture : ${d.new.length ? 'sons ' + d.new.join(', ') : 'révision'} (${d.words.map(w => w[0]).join(', ')})<br>Anglais : ${d.english.fr}<br>Mots du jour : ${d.daily.map(w => w[0]).join(', ')}</p>`).join('')}</div>
+  ${notesCard()}
   ${memoryCard()}
   <div class="card"><h2>📈 Niveaux</h2><p>Sur les ${WINDOW} dernières réponses : ${UP} justes du premier coup font monter d'un niveau, ${DOWN} ou moins font redescendre. Vous pouvez aussi choisir le niveau.</p>
   ${Object.entries(AREAS).map(([a, t]) => { const h = state.hist?.[a] || []; return `<div class="sound"><span><b>${t}</b><br>${h.length ? `${h.reduce((x, y) => x + y, 0)} justes sur ${h.length}` : 'pas encore de réponses'}</span><select data-level="${a}">${[1, 2, 3, 4].map(n => `<option value="${n}" ${lvl(a) === n ? 'selected' : ''}>Niveau ${n}</option>`).join('')}</select></div>`; }).join('')}</div>
