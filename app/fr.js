@@ -446,6 +446,8 @@ Try=Essaie
 Look=Regarde
 Play=Jouer
 Finished!=Terminé !
+One lesson a day. New sounds and words, then a football book!=Une leçon par jour. De nouveaux sons et mots, puis un livre de football !
+Finish a lesson to get your first book.=Termine une leçon pour avoir ton premier livre.
 Play again=Rejouer
 Finish=Terminer
 Stop=Arrêter
@@ -486,9 +488,15 @@ function translate(el, x, y) {
   return out;
 }
 
-let frOn = false;
-const frButton = Object.assign(document.createElement('button'), { id:'fr', textContent:'🇫🇷' });
-frButton.setAttribute('aria-label', 'Traduire en français');
+/* ---------- Aide en français parlé ----------
+   Un appui sur 🇫🇷 : la voix dit la consigne en français. Ensuite, chaque mot ou phrase touché est dit en français.
+   Dans un exercice d'écoute, toucher « Listen » dit en français ce qui vient d'être entendu.
+   Le mode s'arrête tout seul après quelques secondes : l'enfant ne reste jamais bloqué dedans. */
+let frOn = false, frResume = null, frTimer, frTurn = 0, frHints = 0;
+const FR_IDLE = 6000;
+const FR_HINT = 'Touche un mot ou une phrase, et je te le dis en français.';
+const frButton = Object.assign(document.createElement('button'), { id:'fr', innerHTML:'🇫🇷<small>🔊</small>' });
+frButton.setAttribute('aria-label', 'Écouter en français');
 const bubble = Object.assign(document.createElement('div'), { id:'bubble', hidden:true });
 document.body.append(bubble, frButton);
 const showBubble = rows => {
@@ -498,17 +506,57 @@ const showBubble = rows => {
   }));
   bubble.hidden = false;
 };
+const frVoices = () => 'speechSynthesis' in window ? speechSynthesis.getVoices().filter(v => /^fr[-_]/i.test(v.lang)) : [];
+const frVoice = () => { const v = frVoices(); return [/premium/i, /enhanced|optimis|amélior/i, /google/i, /^(audrey|aurélie|thomas|amélie)/i].map(r => v.find(x => r.test(x.name) && /fr[-_]fr/i.test(x.lang))).find(Boolean) || v.find(x => /fr[-_]fr/i.test(x.lang)) || v[0]; };
+const hasFrench = () => TTS ? !!(TTS.speakFr && TTS.hasFrench()) : !!frVoice();
+function sayFr(text, onEnd) {
+  text = speakable(text);
+  clearTimeout(speakTimer);
+  if (TTS) TTS.stop(); else if ('speechSynthesis' in window) speechSynthesis.cancel();
+  if (!text || !hasFrench()) return; // sans voix française, la traduction écrite reste affichée
+  speakTimer = setTimeout(() => {
+    if (TTS) { const id = ++ttsId; if (onEnd) ttsDone[id] = onEnd; TTS.speakFr(text, .9, id); return; }
+    const u = new SpeechSynthesisUtterance(text), v = frVoice();
+    u.lang = v.lang; u.voice = v; u.rate = .9; if (onEnd) u.onend = onEnd; speechSynthesis.speak(u);
+  }, 90);
+}
+function frStop() {
+  frTurn++; clearTimeout(frTimer); frOn = false; frButton.classList.remove('on'); bubble.hidden = true;
+  const go = frResume; frResume = null; go?.();
+}
+// Affiche et dit la traduction, puis referme le mode après un moment de silence.
+function frSpeak(rows, extra = '') {
+  const mine = ++frTurn, text = rows.map(r => r[1].replace(/[.!?]?$/, m => m || '.')).join(' ') + (extra ? ' ' + extra : '');
+  showBubble(rows);
+  const close = ms => { if (mine !== frTurn) return; clearTimeout(frTimer); frTimer = setTimeout(frStop, ms); };
+  close(FR_IDLE + 1500 + text.length * 90);
+  sayFr(text, () => close(FR_IDLE));
+}
+// La consigne de l'écran : le premier texte de la carte qui a une traduction complète.
+function frInstruction() {
+  for (const el of app.querySelectorAll('.card p:not(.count), .card h2')) {
+    const c = el.cloneNode(true); c.querySelectorAll('button').forEach(b => b.remove());
+    const text = c.textContent.trim(), whole = frLines.get(frKey(text));
+    if (whole) return [text, whole];
+    const parts = text.match(/[^.!?]+[.!?]+/g) || [], fr = parts.map(s => frLines.get(frKey(s)));
+    if (parts.length && fr.every(Boolean)) return [text, fr.join(' ')];
+  }
+}
 frButton.onclick = () => {
-  frOn = !frOn; frButton.classList.toggle('on', frOn);
-  if (frOn) showBubble([['🇫🇷 Traduction', 'Touche un mot ou une phrase. Retouche le drapeau pour continuer à jouer.']]); else bubble.hidden = true;
+  if (frOn) { clearTimeout(speakTimer); if (TTS) TTS.stop(); else if ('speechSynthesis' in window) speechSynthesis.cancel(); return frStop(); }
+  frResume = frPause?.() || null;
+  frOn = true; frButton.classList.add('on'); frButton.classList.remove('pulse');
+  const row = frInstruction();
+  row ? frSpeak([row], frHints++ < 2 ? FR_HINT : '') : frSpeak([['🇫🇷', FR_HINT]]);
 };
-// En mode traduction, toucher un texte le traduit sans répondre à la question.
+// En mode français, toucher un texte le dit en français sans répondre à la question.
 document.addEventListener('click', e => {
   if (!frOn || e.target.closest('#fr')) return;
-  if (e.target.closest('#back, #home')) { frButton.click(); return; }
+  if (e.target.closest('#back, #home')) { frResume = null; frStop(); return; }
   e.preventDefault(); e.stopPropagation();
   if (e.target.closest('#bubble')) return;
-  const rows = translate(e.target, e.clientX, e.clientY);
-  if (typeof slipped !== 'undefined') slipped = true; // une réponse aidée ne compte pas pour le niveau
-  showBubble(rows.length ? rows : [['🇫🇷', 'Touche un mot ou une phrase écrite en anglais.']]);
+  const heard = e.target.closest('#hear') && lastSaid, f = heard && (frLines.get(frKey(heard)) || frWord(heard));
+  const rows = f ? [[heard, f]] : translate(e.target, e.clientX, e.clientY);
+  if (rows.length) slipped = true; // une réponse aidée ne compte pas comme juste du premier coup
+  frSpeak(rows.length ? rows : [['🇫🇷', FR_HINT]]);
 }, true);

@@ -4,7 +4,7 @@ const today = () => new Date().toLocaleDateString('sv');
 const shuffle = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(x => x[1]);
 
 /* ---------- Données de l'enfant : séparées du programme, gardées et converties à chaque nouvelle version ---------- */
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.4';
 const SCHEMA = 3;                              // format des données ; augmente seulement si ce format change
 const NATIVE = window.AndroidBridge, KEY = window.BRIDGE_KEY || '';
 // La version d'essai (bêta) garde ses données à part : elle ne touche jamais la vraie progression.
@@ -64,10 +64,12 @@ const pickVoice = () => {
 };
 if (TTS) { window.__ttsReady = pickVoice; pickVoice(); }
 else if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-let speakTimer, ttsId = 0;
+let speakTimer, ttsId = 0, lastSaid = ''; // lastSaid : le dernier mot ou la dernière phrase entendus, pour l'aide en français
 const ttsDone = {};
 window.__ttsDone = id => { const f = ttsDone[id]; delete ttsDone[id]; f?.(); };
 function say(text, rate = .8, onEnd) {
+  if (text !== instr) lastSaid = text;
+  if (frOn) return later(() => say(text, rate, onEnd), 500); // la voix anglaise attend la fin de l'aide en français
   if (TTS) {
     clearTimeout(speakTimer); TTS.stop();
     speakTimer = setTimeout(() => { const id = ++ttsId; if (onEnd) ttsDone[id] = onEnd; TTS.speak(text, rate * (state.speed || 1), voice?.name || '', id); }, 90);
@@ -273,22 +275,28 @@ function podcasts() {
   app.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { const e = +b.dataset.e; startFree('🎧 Podcasts', EPISODES.length, i => episode((e + i) % EPISODES.length), podcasts); });
   app.querySelectorAll('[data-p]').forEach(b => b.onclick = () => play('https://embed.podcasts.apple.com/us/podcast/id' + b.dataset.p, 'https://podcasts.apple.com/us/podcast/id' + b.dataset.p, 'podcast'));
 }
-let turn = 0;
+let turn = 0, frPause = null;
 function episode(i) {
   stopTimers(); turn++; running = false; slipped = false;
   const [title, pic, lines, question, good, ...wrong] = EPISODES[i];
   app.innerHTML = `<div class="row"><button class="small" id="back">⬅</button></div>${freeCount()}<div class="card center"><div class="huge">${pic}</div><h2>${title}</h2>
   <div class="row"><button class="big" id="listen">▶ Listen</button><button id="stop">⏸ Stop</button></div>
   ${lines.map((l, n) => `<p class="line" data-n="${n}">${l}</p>`).join('')}</div><div class="card center"><h2>${question}</h2><div class="choices"></div></div>`;
-  const rows = [...app.querySelectorAll('.line')];
+  const rows = [...app.querySelectorAll('.line')]; let at = -1;
   // Une phrase à la fois, surlignée, avec une petite pause pour comprendre.
   const read = (n, mine) => {
     if (mine !== turn) return;
+    at = n < lines.length ? n : -1;
     rows.forEach((r, k) => r.classList.toggle('now', k === n));
     if (n >= lines.length) return;
     say(lines[n], .7, () => later(() => read(n + 1, mine), 900));
   };
-  const halt = () => { turn++; stopTimers(); };
+  const halt = () => { at = -1; turn++; stopTimers(); };
+  // Aide en français pendant l'écoute : l'histoire s'arrête, puis reprend à la même phrase.
+  frPause = () => {
+    if (at < 0 || !document.contains(rows[0])) return null;
+    const n = at; halt(); lastSaid = lines[n]; return () => document.contains(rows[0]) && read(n, turn);
+  };
   $('#listen').onclick = () => { halt(); read(0, turn); };
   $('#stop').onclick = halt;
   rows.forEach((r, n) => r.onclick = () => { halt(); rows.forEach(x => x.classList.toggle('now', x === r)); say(lines[n], .65); });
@@ -383,7 +391,7 @@ function thenSay(fn) {
   later(() => say(instr, .85, go), 300); later(go, 1300 + instr.length * 95);
 }
 function frame(html, title) {
-  stopTimers(); slipped = false;
+  stopTimers(); slipped = false; lastSaid = ''; frButton.classList.remove('pulse');
   const s = STEPS[state.step];
   app.innerHTML = `<div class="top"><button class="small" id="home" aria-label="Stop">🏠</button><div class="track"><i></i><b>🏎️</b></div><button class="small" id="skip" aria-label="Parent: hold to skip">⏭</button></div>
   <h2>${title || (s ? `${AREAS[s.part]} · ${s.name}` : '')}</h2>${html}`;
@@ -491,7 +499,7 @@ function choices(options, good, html, onGood, opts = {}) {
       if (box.dataset.won) return;
       if (o === good) { box.dataset.won = 1; b.classList.remove('hint'); b.classList.add('good'); const first = !miss; reward(opts.quiz !== false); onGood(first); }
       else {
-        miss++; b.classList.add('bad'); b.disabled = true; beep(false);
+        miss++; b.classList.add('bad'); b.disabled = true; beep(false); frButton.classList.add('pulse'); // l'aide en français se fait remarquer
         later(() => $('#hear')?.click(), 450);
         if (miss >= (opts.hintAfter || 2)) goodBtn.classList.add('hint');
       }
@@ -920,6 +928,8 @@ async function parents() {
   <div class="card"><h2>📲 Installer</h2><ul><li><b>iPhone / iPad</b> : ouvrez l'adresse dans Safari → Partager → « Sur l'écran d'accueil ».</li><li><b>Android</b> : ouvrez l'adresse dans Chrome → ⋮ → « Installer l'application ».</li><li><b>Ordinateur (Windows ou Mac)</b> : dans Chrome ou Edge, cliquez sur l'icône d'installation à droite de la barre d'adresse. Avec Safari sur Mac : Fichier → « Ajouter au Dock ».</li><li>La progression et le calendrier sont enregistrés séparément sur chaque appareil : gardez le même appareil pour les 21 jours.</li></ul></div>
   <div class="card"><h2>🗣️ La voix anglaise</h2><p>Choisissez la voix la plus claire, puis testez-la.</p><div class="row"><select id="voice">${englishVoices().map(v => `<option ${voice && v.name === voice.name ? 'selected' : ''}>${v.name}</option>`).join('')}</select><select id="speed">${[[.8,'Lente'],[1,'Normale'],[1.15,'Plus rapide']].map(([v, t]) => `<option value="${v}" ${(state.speed || 1) === v ? 'selected' : ''}>${t}</option>`).join('')}</select><button class="small blue" id="test">🔊 Tester</button></div>
   ${TTS ? `<p>Sur la tablette : Paramètres → Gestion générale (ou Système) → Synthèse vocale → moteur Google → installez les données vocales « English (United States) » ou « English (United Kingdom) ».${TTS.status() === 'missing' ? ' <b>⚠️ Aucune voix anglaise n\'est installée pour l\'instant.</b>' : ''}</p>` : ''}
+  <p><b>Aide en français :</b> quand l'enfant ne comprend pas, il touche 🇫🇷. La voix dit la consigne en français, puis chaque mot ou phrase qu'il touche. ${hasFrench() ? '' : '<b>⚠️ Aucune voix française n\'est disponible : la traduction reste seulement écrite.</b>'}</p>
+  ${hasFrench() ? '<div class="row"><button class="small blue" id="testfr">🔊 Tester la voix française</button></div>' : ''}
   <p>Meilleure qualité sur Mac : Réglages Système → Accessibilité → Contenu énoncé → Voix système → « Gérer les voix » → Anglais → téléchargez une voix « Premium » ou « améliorée », puis relancez l'application et choisissez-la ici.</p></div>
   <div class="card"><h2>🎙️ Les sons des lettres</h2><p><b>À faire si possible avant le jour 1.</b> La voix du téléphone ne sait pas bien prononcer un son isolé. Sans enregistrement, elle dit un mot repère (« sun » pour s). Enregistrez le son pur, sans « euh » à la fin : « sss », « mmm », et non « ess », « emm ». Pour le « o » anglais, pensez au début de « octopus ».</p>
   ${Object.keys(SOUNDS).map(g => `<div class="sound"><b style="font-size:24px;min-width:44px">${g}</b><span>${SOUNDS[g][1]} ${SOUNDS[g][0]}</span><span><button class="small" data-play="${g}">🔊</button> <button class="small" data-rec="${g}">🎙️ ${have.has(g) ? 'Refaire ✅' : 'Enregistrer'}</button></span></div>`).join('')}</div>
@@ -937,6 +947,7 @@ async function parents() {
   $('#voice').onchange = e => { state.voice = e.target.value; save(); pickVoice(); };
   $('#speed').onchange = e => { state.speed = +e.target.value; save(); };
   $('#test').onclick = () => say('Hello! The duck is on the rock. Ship, chip, thumb, three.');
+  $('#testfr')?.addEventListener('click', () => sayFr('Bonjour ! Le chat est sur le tapis. Touche un mot, et je te le dis en français.'));
   $('#time').onchange = e => { state.time = e.target.value || '17:30'; save(); };
   $('#ics').onclick = calendar;
   $('#export').onclick = exportData;
